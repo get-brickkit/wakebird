@@ -136,6 +136,7 @@ async function problemOf(net: Net, m: PlanMonitor): Promise<string | null> {
     }
 }
 
+const ENDED = "it has ended";
 const NO_MONITORS = "none of its monitors can be imported";
 
 type Shown = { title: string; ids: ReadonlySet<string>; showed: (w: PlanWindow) => boolean };
@@ -168,7 +169,8 @@ const showedOn = (p: PlanPage) => (w: PlanWindow) =>
     p.ref !== undefined && (w.shownOn ?? []).includes(p.ref);
 
 /** A window that did nothing for the monitors of the plan before either. */
-const isMissed = (reason: string) => reason !== NO_MONITORS && !reason.startsWith(SWITCHED_OFF);
+const isMissed = (reason: string) =>
+    reason !== NO_MONITORS && !reason.startsWith(SWITCHED_OFF) && !reason.startsWith(ENDED);
 
 const silentNote = (list: readonly PlanMonitor[], channels: Plan["channels"]) => {
     const refs = new Set(channels.map((c) => c.ref));
@@ -393,10 +395,13 @@ export async function comparePlan(db: any, orgId: string, plan: Plan): Promise<P
         windows = windows.flatMap((w) => {
             const monitorRefs = w.monitorRefs.filter((ref) => !isMoved(ref));
             if (monitorRefs.length > 0) return [{ ...w, monitorRefs }];
+            const hasEnded =
+                currentOrNext(windowInput(w, w.monitorRefs) as unknown as Window, now) === null;
+            const idle = !w.active ? SWITCHED_OFF : hasEnded ? ENDED : null;
             skipped.push({
                 kind: "window",
                 name: w.title,
-                reason: "its monitors are already there with another address",
+                reason: `${idle ? `${idle}, and ` : ""}its monitors are already there with another address`,
             });
             return [];
         });

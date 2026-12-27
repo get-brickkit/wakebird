@@ -270,11 +270,22 @@ describeDatabase("a second import", () => {
                 maintenance: [
                     { ...window, id: 1, title: "Both" },
                     { ...window, id: 2, title: "Alone" },
+                    { ...window, id: 3, title: "Off", active: 0 },
+                    {
+                        ...window,
+                        id: 4,
+                        title: "Over",
+                        strategy: "single",
+                        start_date: "2020-01-01 10:00:00",
+                        end_date: "2020-01-01 12:00:00",
+                    },
                 ],
                 monitor_maintenance: [
                     { id: 1, maintenance_id: 1, monitor_id: 1 },
                     { id: 2, maintenance_id: 1, monitor_id: 2 },
                     { id: 3, maintenance_id: 2, monitor_id: 1 },
+                    { id: 4, maintenance_id: 3, monitor_id: 1 },
+                    { id: 5, maintenance_id: 4, monitor_id: 1 },
                 ],
             }),
         );
@@ -283,6 +294,7 @@ describeDatabase("a second import", () => {
             { title: "Both", monitorIds: [fresh.id] },
         ]);
         expect(said).toContain("not added to their maintenance window: API (Both), API (Alone)");
+        expect(said).toMatch(/pause the monitors for that time: Alone$/m);
         expect(report.skipped).toContainEqual({
             kind: "window",
             name: "Alone",
