@@ -189,7 +189,7 @@ export const lookRows = (h: H, model: Model, page: StatusPage): Html[] => {
             ? settingsRow(
                   h,
                   "Header image",
-                  "An https address of a wide picture.",
+                  "The https address of a wide picture itself, without a redirect to another host.",
                   rowInput(h, model, key("header"), page.headerUrl, "Header image address", [
                       h.Placeholder("https://example.com/header.jpg"),
                   ]),

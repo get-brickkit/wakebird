@@ -77,6 +77,7 @@ import {
 } from "./forms";
 import { hasSetting, isMonitorType } from "./shared/monitor-types";
 import type { Channel, StatusPage } from "./schemas";
+import type { Url } from "foldkit/url";
 import { AppRoute, needsAccount, placeOf, settingsTab, urlToRoute } from "./route";
 import { ssoError } from "./view/sso";
 import { fillList, searchUpdate } from "./search";
@@ -369,6 +370,16 @@ const DONE: Record<string, string> = {
 const SERVER_PATH =
     /^\/(api|badge|mcp|\.well-known)(\/|$)|^\/status\/[^/]+\/rss$|^\/changelog\.xml$/;
 
+// The policy of a status page came with its document, so a way in or out of one loads a new document.
+const changesPolicy = (model: Model, to: Url): boolean => {
+    const route = urlToRoute(to);
+    return (
+        model.route._tag === "Status" ||
+        route._tag === "Status" ||
+        (route._tag === "Home" && (model.instance?.domainSlug ?? null) !== null)
+    );
+};
+
 const testing = (model: Model, id: string): Model => ({
     ...model,
     busy: [...model.busy, `test:${id}`],
@@ -432,7 +443,7 @@ export const update = (model: Model, message: Message): Result =>
             return {
                 model,
                 commands: [
-                    SERVER_PATH.test(request.url.pathname)
+                    SERVER_PATH.test(request.url.pathname) || changesPolicy(model, request.url)
                         ? LoadHref({ href })
                         : Navigate({ href }),
                 ],

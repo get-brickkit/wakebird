@@ -1,0 +1,355 @@
+import { afterEach, describe, expect, it } from "bun:test";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { eq } from "drizzle-orm";
+import { Option } from "effect";
+import { Html } from "foldkit";
+import { pagePolicy } from "../src/page-policy";
+import { statusPages } from "../src/schema";
+import { AppRoute, SESSION, emptyModel, update, view, type ModelType } from "../web/app";
+import { ditherSheet } from "../web/dither";
+import type { PublicPage } from "../web/schemas";
+import { DEFAULT_LOOK, DESIGN_IDS } from "../web/shared/designs";
+import { describeDatabase } from "./db";
+import { expectStatus, open, type Account } from "./helpers";
+
+const ROOT = join(import.meta.dir, "..");
+const LOGO = "https://logos.test/a/logo.svg?v=1";
+const COVER = "https://covers.test:8443/wide.jpg";
+const images = { ...DEFAULT_LOOK, logoUrl: LOGO, headerUrl: COVER, design: "banner" };
+
+const directives = (policy: string) =>
+    new Map(
+        policy.split(/;\s*/).map((part) => {
+            const [name, ...sources] = part.split(" ");
+            return [name!, sources] as const;
+        }),
+    );
+
+/** What a browser decides, for the kinds of source the policy uses. */
+const allows = (policy: string, directive: string, address: string, nonce = ""): boolean => {
+    const all = directives(policy);
+    const sources = all.get(directive) ?? all.get("default-src")!;
+    if (address === "inline") return nonce !== "" && sources.includes(`'nonce-${nonce}'`);
+    const self = "http://localhost";
+    const url = new URL(address, `${self}/status/acme`);
+    return sources.some((source) => {
+        if (source === "'self'") return url.origin === self;
+        if (source === "data:") return url.protocol === "data:";
+        if (!source.startsWith("https://")) return false;
+        const allowed = new URL(source);
+        return (
+            url.origin === allowed.origin &&
+            (allowed.pathname === "/" || allowed.pathname === url.pathname)
+        );
+    });
+};
+
+type Load = { directive: string; address: string; nonce?: string };
+const refused = (policy: string, loads: Load[]) =>
+    loads.filter((l) => !allows(policy, l.directive, l.address, l.nonce));
+
+const inCss = (css: string): Load[] => [
+    ...[...css.matchAll(/url\(\s*["']?([^"')]+)/g)].map(([, address]) => ({
+        directive: "img-src",
+        address: address!,
+    })),
+    ...[...css.matchAll(/@import\s+["']([^"']+)/g)].map(([, address]) => ({
+        directive: "style-src",
+        address: address!,
+    })),
+];
+
+/** Everything an element loads or runs. One that this does not know is refused, so that it gets looked at. */
+const inElement = (tag: string, attributes: Record<string, unknown>, text = ""): Load[] => {
+    const value = (name: string) => String(attributes[name] ?? "");
+    const nonce = value("nonce");
+    const loads: Load[] = Object.keys(attributes)
+        .filter((name) => /^on/i.test(name) || name === "style")
+        .map((name) => ({ directive: `${name} attribute`, address: "inline" }));
+    const add = (directive: string, address: string) => loads.push({ directive, address, nonce });
+    if (tag === "script") add("script-src", value("src") || "inline");
+    else if (tag === "style") {
+        add("style-src", "inline");
+        loads.push(...inCss(text));
+    } else if (tag === "img") add("img-src", value("src"));
+    else if (tag === "link") {
+        const rel = value("rel");
+        if (rel === "stylesheet") add("style-src", value("href"));
+        else if (/icon/.test(rel)) add("img-src", value("href"));
+        // The stylesheet of Google Fonts loads its fonts from the host that the page connects to early.
+        else if (rel === "preconnect" && "crossorigin" in attributes)
+            add("font-src", value("href"));
+        else if (rel !== "preconnect") add(`link ${rel}`, value("href"));
+    } else if (/^(iframe|frame|object|embed|video|audio|source|track|image|base)$/.test(tag))
+        add(`${tag}-src`, value("src") || value("href") || value("data"));
+    if ("srcset" in attributes) add("srcset", value("srcset"));
+    return loads;
+};
+
+const inHtml = (html: string): Load[] =>
+    [...html.matchAll(/<([a-z]+)((?:\s+[a-z-]+(?:="[^"]*")?)*)\s*\/?>([^<]*)/gi)].flatMap(
+        ([, tag, attributes, text]) =>
+            inElement(
+                tag!,
+                Object.fromEntries(
+                    [...attributes!.matchAll(/([a-z-]+)(?:="([^"]*)")?/gi)].map((m) => [
+                        m[1]!,
+                        m[2] ?? "",
+                    ]),
+                ),
+                text,
+            ),
+    );
+
+const inView = (node: any): Load[] => {
+    if (!node) return [];
+    const { props = {}, attrs = {} } = node.data ?? {};
+    const text = node.text ?? (node.children ?? []).map((c: any) => c?.text ?? "").join("");
+    const tag = /^[a-z0-9-]*/i.exec(node.sel ?? "")![0].toLowerCase();
+    return [
+        ...(tag ? inElement(tag, { ...props, ...attrs }, text) : []),
+        ...(node.children ?? []).flatMap(inView),
+    ];
+};
+
+const staticDir = () => {
+    const dir = mkdtempSync(join(tmpdir(), "uk-policy-"));
+    writeFileSync(join(dir, "index.html"), readFileSync(join(ROOT, "index.html")));
+    return dir;
+};
+
+/** Checks what every status page has in common, and gives the policy and the nonce in the document. */
+const policyOf = async (response: Response) => {
+    const policy = response.headers.get("content-security-policy") ?? "";
+    const html = await response.text();
+    expect(directives(policy).get("default-src")).toEqual(["'none'"]);
+    expect(directives(policy).get("script-src")).toEqual(["'self'"]);
+    expect(policy).not.toContain("unsafe");
+    const nonce = /<meta property="csp-nonce" nonce="([^"]+)"/.exec(html)![1]!;
+    expect(allows(policy, "style-src", "inline", nonce)).toBe(true);
+    expect(refused(policy, inHtml(html))).toEqual([]);
+    return { policy, nonce, html };
+};
+const imagesIn = (policy: string) => directives(policy).get("img-src");
+
+const { document: noDocument } = globalThis as { document?: unknown };
+afterEach(() => {
+    (globalThis as { document?: unknown }).document = noDocument;
+});
+
+describe("the policy of a status page", () => {
+    it("names the hosts of the page's own images and no other", () => {
+        const policy = pagePolicy("n", images);
+        expect(imagesIn(policy)).toEqual([
+            "'self'",
+            "data:",
+            "https://logos.test",
+            "https://covers.test:8443",
+        ]);
+        expect(allows(policy, "img-src", LOGO)).toBe(true);
+        for (const directive of ["img-src", "font-src", "style-src", "connect-src", "script-src"])
+            expect(allows(policy, directive, "https://evil.test/x")).toBe(false);
+        // The theme does not show the header image, so nothing loads it.
+        expect(imagesIn(pagePolicy("n", { ...images, design: "signal" }))).toEqual([
+            "'self'",
+            "data:",
+            "https://logos.test",
+        ]);
+        expect(imagesIn(pagePolicy("n", null))).toEqual(["'self'", "data:"]);
+    });
+
+    it("takes no more than a host from an address", () => {
+        for (const logoUrl of [
+            "https://*",
+            "https://*.test/a.png",
+            "https://a.test;script-src/a.png",
+            "https://a.test,b/a.png",
+            "https://",
+            "http://a.test/a.png",
+            "data:image/png,x",
+            "",
+        ])
+            expect(pagePolicy("n", { ...images, design: "signal", logoUrl })).toBe(
+                pagePolicy("n", null),
+            );
+        const odd = "https://me:pass@LOGOS.test:443/a;script-src *,b.png";
+        expect(imagesIn(pagePolicy("n", { ...images, design: "signal", logoUrl: odd }))).toEqual([
+            "'self'",
+            "data:",
+            "https://logos.test",
+        ]);
+    });
+
+    it("lets custom CSS carry an image or a font, or name one on this server", () => {
+        const policy = pagePolicy("n", null);
+        for (const address of ["data:image/svg+xml,x", "/local.png", "http://localhost/a.woff2"]) {
+            expect(allows(policy, "img-src", address)).toBe(true);
+            expect(allows(policy, "font-src", address)).toBe(true);
+        }
+    });
+
+    it("lets a page be embedded in another site", () => {
+        expect(pagePolicy("n", null)).not.toContain("frame-ancestors");
+    });
+});
+
+describeDatabase("the header", () => {
+    const pageWith = (a: Account, extra: Record<string, unknown> = {}) =>
+        a.call<{ id: string }>("/api/uptime/status-page", {
+            slug: "acme",
+            title: "Acme",
+            groups: [],
+            ...extra,
+        });
+
+    it("is on a page in every theme, with a password, in a search engine or not", async () => {
+        const x = await open({ staticDir: staticDir() });
+        const a = await x.signUp();
+        const page = await pageWith(a, { logoUrl: LOGO, headerUrl: COVER });
+        const nonces = new Set<string>();
+        for (const design of DESIGN_IDS) {
+            await x.db.update(statusPages).set({ design }).where(eq(statusPages.id, page.id));
+            const { policy, nonce } = await policyOf(await x.send("/status/acme", "GET"));
+            expect(imagesIn(policy)).toContain("https://logos.test");
+            nonces.add(nonce);
+        }
+        expect(nonces.size).toBe(DESIGN_IDS.length);
+        await a.call("/api/uptime/set-page-password", { id: page.id, password: "hunter22" });
+        await x.db.update(statusPages).set({ noindex: true }).where(eq(statusPages.id, page.id));
+        for (const path of ["/status/acme", "/status/acme/", "/status//acme", "//status/acme//"]) {
+            const { policy, html } = await policyOf(await x.send(path, "GET"));
+            expect(imagesIn(policy)).toContain("https://logos.test");
+            expect(html).toContain('content="noindex"');
+        }
+    });
+
+    it("is on the address of a page that does not exist", async () => {
+        const x = await open({ staticDir: staticDir() });
+        for (const path of ["/status/nothing", "/status/a/b", "/status/%61cme"])
+            expect(imagesIn((await policyOf(await x.send(path, "GET"))).policy)).toEqual([
+                "'self'",
+                "data:",
+            ]);
+        for (const path of ["/", "/signin", "/status-pages/acme"]) {
+            const other = await x.send(path, "GET");
+            await expectStatus(other, 200);
+            expect(other.headers.get("content-security-policy")).toBeNull();
+        }
+    });
+
+    it("is on the root of a custom domain", async () => {
+        const x = await open({ staticDir: staticDir() });
+        const a = await x.signUp();
+        const page = await pageWith(a, { logoUrl: LOGO });
+        const root = () => x.app.handle(new Request("http://status.acme.test/"));
+        const set = (domainVerifiedAt: number | null) =>
+            x.db
+                .update(statusPages)
+                .set({ domain: "status.acme.test", domainVerifiedAt })
+                .where(eq(statusPages.id, page.id));
+        await set(null);
+        expect((await root()).headers.get("content-security-policy")).toBeNull();
+        await set(1);
+        expect(imagesIn((await policyOf(await root())).policy)).toContain("https://logos.test");
+    });
+
+    it("allows all that a page loads, in every theme", async () => {
+        const x = await open({ staticDir: staticDir() });
+        const a = await x.signUp();
+        const row = await pageWith(a, { logoUrl: LOGO, headerUrl: COVER });
+        const page: PublicPage = {
+            title: "Acme",
+            description: "About",
+            logoUrl: LOGO,
+            footer: "Foot",
+            customCss: "h1{background:url(data:image/png;base64,AA)} p{background:url(/a.png)}",
+            theme: "auto",
+            look: DEFAULT_LOOK,
+            locked: false,
+            subscribe: true,
+            overall: "degraded",
+            groups: [
+                {
+                    name: "Core",
+                    monitors: (["up", "down", "maintenance", "paused"] as const).map((state) => ({
+                        name: state,
+                        state,
+                        uptime90d: 99,
+                        uptime30d: 99,
+                        certDaysLeft: 3,
+                        days: [{ day: "2026-12-01", uptime: 99 }],
+                    })),
+                },
+            ],
+            incidents: [{ monitor: "down", since: 1 }],
+            maintenance: [{ title: "Upgrade", startsAt: 1, endsAt: 2 }],
+            posts: [
+                { title: "Post", body: "Text", severity: "major", resolved: false, createdAt: 1 },
+            ],
+        };
+        for (const design of DESIGN_IDS) {
+            await x.db.update(statusPages).set({ design }).where(eq(statusPages.id, row.id));
+            const { policy, nonce } = await policyOf(await x.send("/status/acme", "GET"));
+            (globalThis as { document?: unknown }).document = { querySelector: () => ({ nonce }) };
+            const drawn = (shown: PublicPage) =>
+                inView(
+                    view(
+                        {
+                            ...emptyModel(AppRoute.Status({ slug: "acme" }), 1e12),
+                            publicState: "ready",
+                            publicPage: {
+                                ...shown,
+                                look: { ...DEFAULT_LOOK, design, headerUrl: COVER },
+                            },
+                        },
+                        Html.inertHtml as never,
+                    ).body,
+                );
+            const loads = [...drawn(page), ...drawn({ ...page, locked: true })];
+            expect(loads.filter((l) => l.address === LOGO)).toHaveLength(2);
+            expect(loads.filter((l) => l.address === "inline")).toHaveLength(2);
+            expect(loads.filter((l) => l.address === "/a.png")).toHaveLength(2);
+            expect(refused(policy, loads)).toEqual([]);
+            // The same check finds a load that the policy does not allow.
+            const more = drawn({ ...page, logoUrl: "https://other.test/a.png" });
+            expect(refused(policy, more)).toMatchObject([{ address: "https://other.test/a.png" }]);
+            for (const name of ["style", "themes", "prose", "search"])
+                expect(
+                    refused(
+                        policy,
+                        inCss(readFileSync(join(ROOT, `web/${name}.css`), "utf8")).filter(
+                            // The build puts these files in the sheet itself.
+                            (l) => !l.address.startsWith("tailwindcss/"),
+                        ),
+                    ),
+                ).toEqual([]);
+            expect(refused(policy, inCss(ditherSheet()))).toEqual([]);
+        }
+    });
+});
+
+describe("a link between a status page and the rest of the app", () => {
+    const click = (model: ModelType, pathname: string) =>
+        update(model, {
+            _tag: "ClickedLink",
+            request: {
+                _tag: "Internal",
+                url: { pathname, search: Option.none(), hash: Option.none() },
+            },
+        } as never).commands![0]!.name;
+    const at = (route: ModelType["route"]) => ({
+        ...emptyModel(route, 0),
+        session: SESSION.SignedIn,
+    });
+
+    it("loads a new document, because the policy comes with it", () => {
+        expect(click(at(AppRoute.StatusPages()), "/status/acme")).toBe("LoadHref");
+        expect(click(at(AppRoute.Status({ slug: "acme" })), "/")).toBe("LoadHref");
+        expect(click(at(AppRoute.StatusPages()), "/")).toBe("Navigate");
+        const own = { ...at(AppRoute.Docs()), instance: { domainSlug: "acme" } } as ModelType;
+        expect(click(own, "/")).toBe("LoadHref");
+        expect(click(own, "/docs/mcp")).toBe("Navigate");
+    });
+});

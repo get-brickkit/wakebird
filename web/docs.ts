@@ -451,7 +451,7 @@ It never shows ids, addresses, hosts, error text, channels or accounts. Only nam
 
 | Setting | Notes |
 | --- | --- |
-| Logo | An https address. Shown as an image, never as markup |
+| Logo | The https address of the image itself. Shown as an image, never as markup. See [What a page may load](#what-a-page-may-load) |
 | Footer | Plain text, up to 500 characters |
 | Custom CSS | Up to 10 KB. See below |
 | Theme and its settings | See [Themes](#themes) |
@@ -479,7 +479,9 @@ A page is on Signal until you choose another. On top of a theme you can set:
 | Corners | Theme default, square, soft or round |
 | Width | Theme default, narrow or wide |
 | Daily history | Theme default, show or hide |
-| Header image | An https address. Only for ${DESIGN_IDS.filter((id) => DESIGNS[id].image)
+| Header image | The https address of the image itself. Only for ${DESIGN_IDS.filter(
+            (id) => DESIGNS[id].image,
+        )
             .map((id) => DESIGNS[id].name)
             .join(" and ")} |
 
@@ -494,7 +496,25 @@ Custom CSS is applied on the public page only. It is cleaned when saved and agai
 - A \`url()\` of an \`http(s):\` or \`//\` address is emptied, and \`image-set(\` is disabled, so the page cannot load other sites.
 - Backslash escapes are removed, so \`content: "\\201C"\` does not work.
 
-This is a filter, not a full CSS parser. You are trusted with your own page's look, but do not rely on it to confine an untrusted author.
+This is a filter, not a full CSS parser. Behind it, the visitor's browser enforces the list below. Custom CSS can still change or hide everything on the page, so do not take it from someone you do not trust.
+
+### What a page may load
+
+The server sends each status page with a \`Content-Security-Policy\` header. The browser then loads only these, whatever the custom CSS says:
+
+| What | From |
+| --- | --- |
+| Images | This server, \`data:\` addresses, and the hosts of the page's logo and header image |
+| Fonts | This server, \`data:\` addresses and Google Fonts |
+| Styles | This server, the page's custom CSS and Google Fonts |
+| Scripts and requests | This server only. No inline scripts |
+
+- **A logo that redirects to another host is not shown.** Use the address it ends at. For example, \`https://github.com/acme.png\` redirects to \`https://avatars.githubusercontent.com/...\`.
+- **A script that your proxy adds to pages does not run**, such as an analytics snippet.
+- After you move the logo to another host, visitors who have the page open see it when they reload.
+- You can still embed the page in a frame on any site.
+
+The editor's preview does not have this header, so look at the public page after you change an image. The header is sent where the built page is served by Wakebird itself, not in the development server.
 
 ### Hide from search engines
 

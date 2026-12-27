@@ -222,7 +222,8 @@ export const GROUPS = Schema.optional(
 export const PAGE_SETTINGS = {
     logoUrl: Schema.optional(
         ImageUrl.annotate({
-            description: "An https address of a logo for the header. Empty for none",
+            description:
+                "The https address of a logo for the header. A redirect to another host shows nothing. Empty for none",
         }),
     ),
     footer: Schema.optional(
@@ -265,7 +266,7 @@ export const PAGE_SETTINGS = {
     ),
     headerUrl: Schema.optional(
         ImageUrl.annotate({
-            description: `An https address of a header image, used by these themes: ${DESIGN_IDS.filter((id) => DESIGNS[id].image).join(", ")}. Empty for none`,
+            description: `The https address of a header image, used by these themes: ${DESIGN_IDS.filter((id) => DESIGNS[id].image).join(", ")}. A redirect to another host shows nothing. Empty for none`,
         }),
     ),
     showCertExpiry: Schema.optional(
