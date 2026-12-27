@@ -519,7 +519,7 @@ suite("search engines", () => {
         const html = await (await x.send("/status/acme", "GET")).text();
         expect(html).toContain(DESIGNS.midnight.dark.bg);
         expect(html).not.toContain(DESIGNS.midnight.light.bg);
-        expect(await (await x.send("/status/nothing", "GET")).text()).not.toContain("<style>");
+        expect(await (await x.send("/status/nothing", "GET")).text()).not.toContain("<style");
     });
 });
 

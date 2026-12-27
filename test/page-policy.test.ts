@@ -227,12 +227,12 @@ describeDatabase("the header", () => {
 
     it("is on the address of a page that does not exist", async () => {
         const x = await open({ staticDir: staticDir() });
-        for (const path of ["/status/nothing", "/status/a/b", "/status/%61cme"])
+        for (const path of ["/status/nothing", "/status/%61cme"])
             expect(imagesIn((await policyOf(await x.send(path, "GET"))).policy)).toEqual([
                 "'self'",
                 "data:",
             ]);
-        for (const path of ["/", "/signin", "/status-pages/acme"]) {
+        for (const path of ["/", "/signin", "/status-pages/acme", "/status/a/b"]) {
             const other = await x.send(path, "GET");
             await expectStatus(other, 200);
             expect(other.headers.get("content-security-policy")).toBeNull();

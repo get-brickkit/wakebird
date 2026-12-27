@@ -287,9 +287,9 @@ export function mountEndpoints(app: Brick.App, options: { staticDir?: string } =
             // Read as the app in the browser reads it, which skips empty parts.
             const parts = new URL(request.url).pathname.split("/").filter(Boolean);
             const host = hostOf(request);
-            const isStatus = parts[0] === "status";
+            const isStatus = parts[0] === "status" && parts.length === 2;
             const where = isStatus
-                ? parts.length === 2 && eq(statusPages.slug, parts[1]!)
+                ? eq(statusPages.slug, parts[1]!)
                 : parts.length === 0 &&
                   host !== appHost &&
                   and(eq(statusPages.domain, host), isNotNull(statusPages.domainVerifiedAt));
