@@ -363,7 +363,7 @@ describeDatabase("a second import", () => {
             const title = (await x.rows(maintenance))[0]?.title;
             expect(title === undefined).toBe(/backup|Checkmate/.test(tool));
             expect(said).toContain(`: Word (keyword${title ? `; maintenance: ${title}` : ""})`);
-            expect(said.includes("holds back the alerts")).toBe(title !== undefined);
+            expect(said.includes("holds back its alerts while it runs")).toBe(title !== undefined);
         }
     });
 

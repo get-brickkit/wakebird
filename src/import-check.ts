@@ -304,7 +304,7 @@ const doubts = (plan: Plan, { same, similar }: Matches<MonitorRow>): string[] =>
     return [
         ...(changed.length > 0
             ? [
-                  `Already there with other settings, so these are not created and their settings are not changed. ${hasWindow ? "A maintenance window named here holds back the alerts of the one that is there. " : ""}Compare them with your file, and add a monitor by hand if yours is another one: ${counted(changed)}`,
+                  `Already there with other settings, so these are not created and their settings are not changed. ${hasWindow ? "A maintenance window named here is put on the one that is there, and holds back its alerts while it runs. " : ""}Compare them with your file, and add a monitor by hand if yours is another one: ${counted(changed)}`,
               ]
             : []),
         ...(alike.length > 0
