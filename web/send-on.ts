@@ -26,7 +26,7 @@ export const sendOn = (slug: string, tab: Tab = thisTab): boolean => {
     return true;
 };
 
-/** The page arrived with its policy, so the way there works: a later visit may take it again. */
+/** The document came with its policy, so the way there works, also when its data cannot be loaded now. */
 export const arrived = (slug: string, policy: boolean, storage = thisTab.storage): void => {
     if (!policy) return;
     try {

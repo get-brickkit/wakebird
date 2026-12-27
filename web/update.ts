@@ -558,7 +558,7 @@ export const update = (model: Model, message: Message): Result =>
                           commands: [LoadPublic({ slug })],
                       }
                     : // Behind a proxy that hides the domain, the server sends the root without a policy. This address has it.
-                      { model, commands: [SendOn({ slug })] };
+                      { model: { ...model, instance }, commands: [SendOn({ slug })] };
             return model.route._tag === "Setup" && !instance.setupNeeded
                 ? { model: { ...model, instance }, commands: [Replace({ href: "/signin" })] }
                 : fillList({ ...model, instance });

@@ -640,11 +640,11 @@ export const LoadPublic = Command.define("LoadPublic", {
     args: { slug: Schema.String },
     messages: [Message.LoadedPublic, Message.FailedPublic],
     execute: ({ slug }) =>
-        call(() => api().uptime.publicStatus({ slug, token: savedToken(slug) })).pipe(
-            Effect.map((page) => {
-                arrived(slug, styleNonce() !== "");
-                return Message.LoadedPublic({ page });
-            }),
+        call(() => {
+            arrived(slug, styleNonce() !== "");
+            return api().uptime.publicStatus({ slug, token: savedToken(slug) });
+        }).pipe(
+            Effect.map((page) => Message.LoadedPublic({ page })),
             Effect.catch((cause) =>
                 Effect.succeed(
                     Message.FailedPublic({
