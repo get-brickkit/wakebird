@@ -5,6 +5,102 @@ Write the next release as a new section at the top, headed with the version and 
 image, then publishes the release with that section as its notes. A version that is already released is skipped.
 wakebird.dev/changelog is made from this file.
 
+## 0.2.4 (2026-12-27)
+
+**Wakebird now checks IDs at every door: at your imports, at your certificates, and at your status page. If you have a
+custom domain, a logo from another site or a certificate monitor, read "Before you upgrade" first.**
+
+### 👯 They only look alike
+
+An A record and an MX record of one host walked into an import. The second import looked at the address, said "we have
+met", and sent the MX record home. The same happened to a keyword check of a page that already had a plain check.
+
+Now Wakebird compares what is really checked: the record type, the keyword, the method, the expected answer and the
+rest. Different checks are different monitors, and a maintenance window reaches each of its own.
+
+- **You changed a monitor since the last import?** Yours stays as it is. If you changed its keyword or its accepted
+  codes, the preview says what differs, and nothing is created. If you changed its address, its method or its record
+  type, the next import creates the one from the file again, once, and names both. Delete one of the two if you do not
+  need it.
+- **Two teams, both with a "health"?** They stay two monitors, and the preview calls them `orders/health` and
+  `payments/health`.
+- **Did you import before?** Upload the old file again and read the preview. "New" names what is missing. Push
+  monitors, status pages and maintenance windows are always created again, so delete the copies you do not need.
+
+### 🔎 Two things Gatus meant differently
+
+**A certificate check without an expiry condition** went down 14 days before the certificate expired. In Gatus it goes
+down when the certificate has expired, and now it does here too. Monitors you imported before keep their 14 days until
+you change them: set "Warn under" to 0. If you renamed one of those, importing the old file again creates it once
+more, and the preview names both.
+
+**An exact DNS value is still not exact.** If your Gatus file expects `1.1.1.1`, Wakebird looks for that text in the
+answer, and `1.1.1.10` has it too. The import now says so, with the names of the monitors. Check these yourself.
+
+### 🪪 Your certificate, please. And whose is this?
+
+The certificate monitor was a doorman who read only the expiry date. Somebody else's passport? Fine. One that starts
+next month? Have a nice evening.
+
+Now it reads the whole page. A new certificate monitor goes down, and tells you why, when the certificate belongs to
+another host, is not valid yet, has expired, or comes from an issuer that nobody trusts.
+
+- **Your existing monitors keep accepting any host and any issuer**, because many of them watch an internal server
+  that way on purpose. Open one: its page says what the last check found. To switch the new checks on, set "Ignore TLS
+  errors" to No.
+- **One thing changes for all of them:** a certificate that is not valid yet is now down. (On an upside down monitor,
+  that means up.)
+- **A self-signed certificate on purpose?** Set "Ignore TLS errors" to Yes on a new monitor. If you have a CA of your
+  own, give it to Wakebird with `NODE_EXTRA_CA_CERTS`, and the checks can stay on.
+- **Scripts and agents** that create certificate monitors for such servers have to send `ignoreTls: true` from now on.
+- **From Gatus**, a `tls://` endpoint checks host and issuer, unless it has `insecure: true`.
+
+A location that still runs 0.2.3 checks only the end date. The monitor's page says so until you update that location.
+
+### 🚪 Custom CSS stays home, and the browser checks
+
+Wakebird has always cleaned the custom CSS of a status page before showing it. A filter only knows the tricks it has
+heard of. Now each status page also tells the visitor's browser what it may load: your server, Google Fonts, and the
+hosts of your logo and header image. Everything else is refused.
+
+Fonts and images that your CSS carries as `data:`, or loads from the same host, work as before. So does showing your
+page in a frame on another site.
+
+**Three things can stop working:**
+
+- **A logo or header image that redirects to another host.** The usual ones still show: profile pictures, raw links
+  and release files on GitHub, `Special:FilePath` on Wikimedia, and a name with or without `www.`. For any other, save
+  the image and host it yourself.
+- **An image on a host with an underscore in its name, or on an IPv6 address.** Browsers do not accept those on the
+  list.
+- **A script that your proxy adds to the page**, such as an analytics snippet.
+
+The preview in the editor does not have this check yet, so look at the public page after you change an image. The
+password and email fields of a status page also keep their value out of the page's markup now.
+
+### 🧱 New bricks, same house
+
+Wakebird now runs on [Brick 0.20.0](https://github.com/get-brickkit/brick/releases/tag/v0.20.0). You notice one thing:
+when your mail server refuses a mail to a subscriber of a status page, Wakebird now tries for 1 to 1.5 hours before it
+gives up. Before, it was about an hour. Alerts to your own channels keep their times.
+
+The download is about 3 MB larger than 0.2.3. We know which lines did it, and not yet why
+([#159](https://github.com/get-brickkit/wakebird/issues/159)).
+
+### Before you upgrade
+
+Alerts and mails that wait during the upgrade are sent, also when you go back to 0.2.3.
+
+- **With a custom domain for a status page, let your proxy pass the original `Host`.** In nginx:
+  `proxy_set_header Host $host;`. Without it, visitors are now sent on to `/status/<slug>` on the same domain. If the proxy blocks that
+  address, they get its error, such as a 403. If it sends them back to `/`, they get a message that the page cannot be
+  shown.
+- **After the upgrade, open your public status page** and check that it is there, with its logo and header image.
+- **Update your locations after the server.**
+- **If you go back to 0.2.3,** certificate monitors look only at the end date again, and one with "Warn under" at 0
+  asks for at least 1 when you save it. A certificate monitor that you add there gets the new checks at the next
+  update: for a server with a self-signed certificate, set "Ignore TLS errors" to Yes then.
+
 ## 0.2.3 (2026-12-27)
 
 **When everything goes down at once, Wakebird now takes a breath and tells you all of it.**
