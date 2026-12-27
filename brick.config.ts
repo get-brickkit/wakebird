@@ -33,13 +33,26 @@ const UNUSED = [
     "xml",
 ];
 
+// Parts of Brick that Wakebird never uses, in no edition and with no environment variable. Using one stops the build or
+// the start, so take its name out first. Nothing asks for the OpenAPI document: docs are off, and brick gen reads the source.
+const UNUSED_BRICK = [
+    "brick:files",
+    "brick:openapi",
+    "brick:plugins",
+    "brick:sockets",
+    "brick:telemetry",
+    "brick:webhooks",
+    "brick:workflows",
+];
+
 export default defineConfig({
     entry: "src/app.ts",
-    // Nothing asks for the OpenAPI document: docs are off, and brick gen reads the source.
     // The server formats dates in en-US only. Other languages would add 5 MB to the download, and Bun exits on one that is left out.
     build: {
         compile: true,
-        trim: { locales: ["en"], remove: ["brick:openapi", ...UNUSED] },
+        // Functions that nothing calls are dropped before the compiler sees them.
+        bundle: true,
+        trim: { locales: ["en"], remove: [...UNUSED_BRICK, ...UNUSED] },
         plugins: [leaveOut],
         // Puts what a start needs side by side, so the server reads less of the executable into memory. An old profile
         // still works: Bun skips what it no longer finds. `bun scripts/record-start.ts` records a new one.

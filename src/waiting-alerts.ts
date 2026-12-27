@@ -397,5 +397,5 @@ export const release = (
     );
 };
 
-/** As long as Brick waits after a try that failed. */
+/** A second after the first try that failed, and twice as long after each one that follows. */
 export const backoff = (attempt: number) => 1000 * 2 ** (attempt - 1);
