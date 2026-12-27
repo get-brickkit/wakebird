@@ -118,7 +118,7 @@ const hostProblem = (host: string, certificate: PeerCertificate): string | null 
         names.length === 0
             ? "it names no host"
             : names.includes(host)
-              ? `it has ${shorten(host, 60)} only as its common name, which does not count for an address`
+              ? `it has ${shorten(host, 60)} only as ${certificate.subjectaltname ? "a host name" : "its common name"}, which does not count for an address`
               : `it is for ${known.join(", ")}${more > 0 ? ` and ${more} more` : ""}, not for ${shorten(host, 60)}`;
     return `belongs to another host: ${whose}`;
 };

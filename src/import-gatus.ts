@@ -563,7 +563,8 @@ export function parseGatusConfig(yamlText: string): Plan {
             );
             if (spec.type === "cert" && (certDays !== null || !isExpiryAsked))
                 spec.certWarnDays = certDays ?? 0;
-            if (spec.type === "cert" && spec.ignoreTls)
+            const withCertificate = certDays !== null && spec.type === "http";
+            if (spec.ignoreTls && (spec.type === "cert" || withCertificate))
                 losses.add(
                     "Certificate monitors are down when the certificate has expired or is not valid yet, also where Gatus accepted any certificate",
                     label,
@@ -574,7 +575,7 @@ export function parseGatusConfig(yamlText: string): Plan {
                 paused: e.enabled === false,
                 channelRefs: refs,
             });
-            if (certDays !== null && spec.type === "http")
+            if (withCertificate)
                 plan.monitors.push({
                     ref: `e:${i}:cert`,
                     spec: {

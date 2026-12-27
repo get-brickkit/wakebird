@@ -136,6 +136,7 @@ beforeAll(() => {
     sign("ending", "ca", names("DNS:site.test"), -100, 5.5);
     sign("stranger", "unknown", names("DNS:site.test"));
     sign("127.0.0.1", "ca", "basicConstraints=CA:FALSE");
+    sign("address-as-host", "ca", names("DNS:127.0.0.1"));
     sign("chained", "middle", names("DNS:site.test"));
     openssl(
         "req",
@@ -187,6 +188,12 @@ describe("a certificate monitor", () => {
     it("is down for an address that is only the common name", async () => {
         expect((await check("127.0.0.1", await serve("127.0.0.1"))).error).toBe(
             "certificate belongs to another host: it has 127.0.0.1 only as its common name, which does not count for an address",
+        );
+    });
+
+    it("is down for an address that it has as a host name", async () => {
+        expect((await check("127.0.0.1", await serve("address-as-host"))).error).toBe(
+            "certificate belongs to another host: it has 127.0.0.1 only as a host name, which does not count for an address",
         );
     });
 

@@ -469,6 +469,11 @@ describe("Gatus: what was said wrong without a word", () => {
     it("says so when Gatus accepted any certificate", () => {
         const insecure = { name: "a", url: "tls://example.com:443", client: { insecure: true } };
         expect(read(insecure).warnings.join("\n")).toMatch(/has expired or .*: a$/m);
+        // The certificate monitor that comes with an https endpoint is no different.
+        const page = { ...insecure, url: "https://example.com" };
+        const conditions = ["[CERTIFICATE_EXPIRATION] > 240h"];
+        expect(read({ ...page, conditions }).warnings.join("\n")).toMatch(/has expired or .*: a$/m);
+        expect(read(page).warnings.join("\n")).not.toContain("has expired or");
     });
 });
 
