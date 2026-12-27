@@ -13,6 +13,7 @@ import {
     SESSION,
     emptyModel,
     refreshEvery,
+    screenOf,
     update,
     view,
     type ModelType,
@@ -432,6 +433,10 @@ describe("a custom domain that the server did not see", () => {
             expect(drawn).toContain("This status page cannot be shown here");
             expect(drawn).toContain("/docs/configuration#behind-a-proxy");
         }
+        // A link from here to another page of the app still knows how people sign in.
+        expect(screenOf({ ...model, session: SESSION.SignedOut, route: AppRoute.SignIn() })).toBe(
+            "SignIn",
+        );
         expect(DOCS.find((d) => d.slug === "configuration")!.md).toContain("\n## Behind a proxy\n");
     });
 
