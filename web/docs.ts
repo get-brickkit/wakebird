@@ -189,7 +189,7 @@ A certificate monitor is down, and says why, when the certificate:
 
 **For an internal server** with a self-signed certificate, or one you reach by an address that the certificate does not name, set "Ignore TLS errors" to Yes. Then only the dates count, and the monitor's page still says what else is wrong. For a CA of your own there is a better way: give its certificate to Wakebird with \`NODE_EXTRA_CA_CERTS\`, the path of a PEM file in the container, on the server and on each [location](/docs/locations) that checks it.
 
-**Monitors made with 0.2.3 or older** looked only at the end date. They have "Ignore TLS errors" set to Yes, so they stay as they were, except that a certificate that is not valid yet is now down. Their pages say what the last check found. Set it to No to check the host and the issuer too.
+**Monitors made with 0.2.3 or older** looked only at the end date. They have "Ignore TLS errors" set to Yes, so they stay as they were, except that a certificate that is not valid yet is now down (up, on an upside down monitor). This happens once, at the first start of the newer version. When you go back to 0.2.3 and add a certificate monitor there, look at its "Ignore TLS errors" after the next update. Their pages say what the last check found. Set it to No to check the host and the issuer too.
 
 A location that still runs 0.2.3 or older looks only at the end date, whatever the monitor says. The monitor's page says so until you update it.
 
