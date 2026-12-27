@@ -63,7 +63,7 @@ Each monitor has one type. All of them record a result and the heartbeat bar (th
 | Ping | The host answers an ICMP echo | Uses the system \`ping\` binary, to the address that passed the address check. Some platforms do not allow it: HTTP, TCP and DNS work everywhere |
 | DNS | The name resolves | Record type A, AAAA, CNAME, MX, TXT or NS. You can name a resolver (a public address, unless private targets are allowed) and require the answer to contain some text |
 | WebSocket | The \`ws://\` or \`wss://\` upgrade succeeds | |
-| Certificate | The TLS certificate of an HTTPS address has more than a set number of days left | Goes down under your warning threshold (14 days by default) |
+| Certificate | The TLS certificate of an HTTPS address has more than a set number of days left | Goes down under your warning threshold (14 days by default, and 0 waits until it has expired) |
 | Push (heartbeat) | A call arrives on time | The job calls Wakebird instead of the reverse: see below |
 | Prometheus Alertmanager | No alert that counts is firing | Alertmanager calls Wakebird: see below |
 | Status page of a provider | The provider's own status page reports no outage | Atlassian Statuspage, Instatus and Wakebird pages: see below |
@@ -946,13 +946,24 @@ A maintenance window is left out when it would become public. Wakebird shows a w
 
 A line of a status page is left out when visitors would see something of a monitor that is already there: another name, or its maintenance. The rest of the page is imported.
 
+## If you import a second time
+
+A monitor is already there when it asks the same address the same question and expects the same answer: the same record type and resolver, method, headers and body, accepted codes, keyword or JSON value, and so on. Its name, interval, retries, timeout, group and channels do not matter. So an A and an MX record of one host are two monitors, and so are a plain and a keyword check of one page. Each monitor that is there stands for one of the file at most.
+
+Capitals and spaces around a name do not matter, and neither do capitals in a host name or the usual port. A path is compared as it is written.
+
+You may have changed a monitor since the last import. Then the plan names it:
+
+- **Already there with other settings:** group, name, address and question are the same, and only the settings differ, such as the keyword or the accepted codes. It is not created again, and yours is not changed. The warning says which settings differ, and which maintenance window of the file it gets. If the one in the file is another monitor, add it by hand.
+- **New, though one that is there looks like it:** only the address or only the name is the same, for example because you changed the path, the port or the record type. It is created, because a missing monitor is worse than one too many. Delete one of the two if they are the same. If you keep both, the next import finds both and creates nothing. If you delete the copy, the next import creates it again.
+
 ## If you imported with 0.2.1 or older
 
 **Look at your status pages first.** The import made pages public that were not published in Uptime Kuma or Checkmate, and did not say so. Anyone with the address can open them. Delete each page that was not public before, or give it a password. A status page also shows the maintenance windows of its monitors, with title and times, even if the old tool did not show them. Delete the windows that visitors must not see.
 
 **Then look for missing monitors.** The import from Uptime Kuma stopped at the first DNS monitor for a CAA, SRV, PTR or SOA record. The monitors after it, and with \`kuma.db\` also their places on status pages and in maintenance windows, are missing. The plan did not say so.
 
-To find out, upload the old file again and read only the preview. It creates nothing. The first warning says how many monitors are already there and names the new ones: those are missing. Push monitors are always among them. A missing monitor with the same target as another one, such as a second DNS monitor for one host, is not among them: compare these by hand.
+To find out, upload the old file again and read only the preview. It creates nothing. The first warning says how many monitors are already there and names the new ones: those are missing. Push monitors are always among them. Read the warnings below it too: they name each monitor where Wakebird is not sure.
 
 To add them, press Import now. Monitors and channels that are already there are kept. Push monitors, status pages and maintenance windows are created a second time.
 
@@ -967,7 +978,7 @@ Delete what is there twice:
 Items fail alone, so one bad monitor does not stop the rest. The report lists:
 
 - what was created,
-- what already existed (a monitor with the same type and target, a channel with the same settings). These are kept and used for links, and they get no imported history,
+- what already existed (a monitor that checks the same thing, a channel with the same settings). These are kept and used for links, and they get no imported history,
 - what failed and why, and warnings,
 - the push addresses of push monitors, and
 - the DNS record a custom domain still needs.

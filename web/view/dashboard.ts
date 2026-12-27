@@ -833,7 +833,7 @@ const monitorFields = (
                       label: "Warn under (days)",
                       type: "number",
                       placeholder: "14",
-                      hint: "The monitor goes down when fewer days are left",
+                      hint: "The monitor goes down when fewer days are left. 0: only once it has expired",
                   }),
               ]
             : []),
@@ -1265,7 +1265,9 @@ const responseStats = (h: H, model: Model, m: MonitorView): Html[] => [
               h,
               "Certificate",
               m.last?.certDaysLeft == null ? "n/a" : `${m.last.certDaysLeft} days left`,
-              `warns under ${m.certWarnDays} days`,
+              m.certWarnDays === 0
+                  ? "warns once it has expired"
+                  : `warns under ${m.certWarnDays} days`,
           )
         : stat(
               h,

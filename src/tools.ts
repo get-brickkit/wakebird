@@ -161,9 +161,12 @@ export const MONITOR_FIELDS = {
     ),
     certWarnDays: Schema.optional(
         Schema.Int.check(
-            Schema.isGreaterThanOrEqualTo(1),
+            Schema.isGreaterThanOrEqualTo(0),
             Schema.isLessThanOrEqualTo(365),
-        ).annotate({ description: "cert: down when fewer days than this are left. Default 14" }),
+        ).annotate({
+            description:
+                "cert: down when fewer days than this are left. 0: only once it has expired. Default 14",
+        }),
     ),
     matchers: Schema.optional(
         Schema.String.check(Schema.isMaxLength(1000)).annotate({

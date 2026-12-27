@@ -84,6 +84,10 @@ export const emptyPlan = (source: ImportSource): Plan => ({
     skipped: [],
 });
 
+/** What a monitor is called in the preview and the report. Many groups have a "health". */
+export const labelOf = ({ name, group }: { name?: string; group?: string }) =>
+    group ? `${group}/${name ?? "Monitor"}` : (name ?? "Monitor");
+
 export const warn = (plan: Plan, text: string) => {
     if (!plan.warnings.includes(text)) plan.warnings.push(text);
 };
