@@ -63,7 +63,7 @@ Each monitor has one type. All of them record a result and the heartbeat bar (th
 | Ping | The host answers an ICMP echo | Uses the system \`ping\` binary, to the address that passed the address check. Some platforms do not allow it: HTTP, TCP and DNS work everywhere |
 | DNS | The name resolves | Record type A, AAAA, CNAME, MX, TXT or NS. You can name a resolver (a public address, unless private targets are allowed) and require the answer to contain some text |
 | WebSocket | The \`ws://\` or \`wss://\` upgrade succeeds | |
-| Certificate | The TLS certificate of an HTTPS address has more than a set number of days left | Goes down under your warning threshold (14 days by default, and 0 waits until it has expired) |
+| Certificate | The TLS certificate of an HTTPS address is valid, belongs to the host, comes from an issuer the server trusts, and has enough days left | Goes down under your warning threshold (14 days by default, and 0 waits until it has expired). See below |
 | Push (heartbeat) | A call arrives on time | The job calls Wakebird instead of the reverse: see below |
 | Prometheus Alertmanager | No alert that counts is firing | Alertmanager calls Wakebird: see below |
 | Status page of a provider | The provider's own status page reports no outage | Atlassian Statuspage, Instatus and Wakebird pages: see below |
@@ -178,6 +178,21 @@ A part that did not happen has no value. It is not 0. Each check opens a new con
 
 The monitor page shows the average of each part over the last 24 hours, and the chart shows the parts of each point when you hover it. The 24 hour average is of the successful checks, leaving out maintenance. If no successful check has parts, it is of the failed ones, and the page says so. The average response time is always of the successful checks, so the parts of failed checks can add up to more. Otherwise both are taken over the successful checks that have parts, and the parts never add up to more. In such an average, a check that lacks a part counts as 0 for it. A point on the chart covers the same checks as its response time, maintenance included. The point of a failed check shows its parts.
 
+## Certificates
+
+A certificate monitor is down, and says why, when the certificate:
+
+- has expired, or has fewer days left than "Warn under (days)",
+- is not valid yet,
+- belongs to another host. It has to name the host of the address, as a name, a wildcard such as \`*.example.com\` (one level deep) or, when you watch an IP address, that address,
+- is not trusted: it is self-signed, its issuer is not known, or the server does not send the intermediate certificate.
+
+**For an internal server** with a self-signed certificate, or one you reach by an address that the certificate does not name, set "Ignore TLS errors" to Yes. Then only the dates count, and the monitor's page still says what else is wrong. For a CA of your own there is a better way: give its certificate to Wakebird with \`NODE_EXTRA_CA_CERTS\`, the path of a PEM file in the container, on the server and on each [location](/docs/locations) that checks it.
+
+**Monitors made with 0.2.3 or older** looked only at the end date. They have "Ignore TLS errors" set to Yes, so they stay as they were, except that a certificate that is not valid yet is now down. Their pages say what the last check found. Set it to No to check the host and the issuer too.
+
+A location that still runs 0.2.3 or older looks only at the end date, whatever the monitor says. The monitor's page says so until you update it.
+
 ## Organizing
 
 - Upside down: the monitor is up while the check fails. Use it to alert when something that should be closed opens. Every type but push, Alertmanager and the status page of a provider can do this.
@@ -188,7 +203,7 @@ The monitor page shows the average of each part over the last 24 hours, and the 
 
 ## What you see
 
-The monitor page shows the heartbeat bar, uptime for 24 hours and 30 days, average and current response time, a 24 hour response time chart, for HTTP(S) where the time goes, the recent incidents and, for a certificate monitor, the days left. An Alertmanager monitor has no response times, so it shows no response figures or chart.
+The monitor page shows the heartbeat bar, uptime for 24 hours and 30 days, average and current response time, a 24 hour response time chart, for HTTP(S) where the time goes, the recent incidents and, for a certificate monitor, the days left and what is wrong with a certificate that it accepts. An Alertmanager monitor has no response times, so it shows no response figures or chart.
 
 ## What cannot be monitored
 
@@ -822,7 +837,7 @@ Every answer is JSON and times are ISO 8601. A missing, wrong, revoked or expire
 | Endpoint | Returns |
 | --- | --- |
 | \`GET /api/v1/monitors\` | Every monitor: \`id\`, \`name\`, \`type\`, \`target\`, \`state\` (\`up\`, \`down\`, \`pending\`), \`paused\`, \`maintenance\`, \`uptime24h\`, \`uptime30d\`, \`avgResponseMs\`, \`lastCheck\`. The target has credentials and query removed. With [locations](/docs/locations) also \`locationIds\`, \`locationRule\` and \`checked\` (false: nothing checks it and its state is old) and \`decided\` (false: too few locations answered the last time to change its state) and \`broken\` (each \`location\` where the check itself crashed the last time, and \`at\`) |
-| \`GET /api/v1/monitors/:id\` | The same, plus \`recentChecks\` (the last 50), \`responseTimes\` (24 hours in 10 minute buckets), \`dailyUptime\` (30 days) and recent \`incidents\`. A monitor of a provider's status page adds \`components\` (names, empty for the whole page) and \`degradedIsDown\` (in the list too). An Alertmanager monitor adds \`matchers\`, \`alertExpiryHours\` and \`lastCallAt\` (in the list too), and has \`responseTimes\` empty and no response time figures. For HTTP(S), \`lastCheck.timing\` and \`avgTiming\` (24 hour average, of the checks named by \`avgTimingOf\`: \`successful\` or \`failed\`) give \`dnsMs\`, \`connectMs\`, \`tlsMs\`, \`waitMs\` and \`downloadMs\`. With locations, \`locations\` has the last check of each |
+| \`GET /api/v1/monitors/:id\` | The same, plus \`recentChecks\` (the last 50), \`responseTimes\` (24 hours in 10 minute buckets), \`dailyUptime\` (30 days) and recent \`incidents\`. A certificate monitor adds \`ignoreTls\` and, in \`lastCheck\`, \`certificateNote\`: why a browser would refuse the certificate, empty when it would not, null when no certificate was read or only its end date was checked (in the list too). A monitor of a provider's status page adds \`components\` (names, empty for the whole page) and \`degradedIsDown\` (in the list too). An Alertmanager monitor adds \`matchers\`, \`alertExpiryHours\` and \`lastCallAt\` (in the list too), and has \`responseTimes\` empty and no response time figures. For HTTP(S), \`lastCheck.timing\` and \`avgTiming\` (24 hour average, of the checks named by \`avgTimingOf\`: \`successful\` or \`failed\`) give \`dnsMs\`, \`connectMs\`, \`tlsMs\`, \`waitMs\` and \`downloadMs\`. With locations, \`locations\` has the last check of each |
 | \`GET /api/v1/locations\` | Where monitors can be checked from: \`id\`, \`name\`, \`builtin\` (the server itself), \`status\` (\`online\`, \`offline\`, \`waiting\` for its first call, \`upgrade\`) \`lastSeenAt\` and \`lastFailure\` (the last mail to the owners about it that did not arrive, or null). Never a token |
 | \`GET /api/v1/incidents?state=open\\|all&since=<ISO time>\` | Incidents, newest first, at most 100. \`since\` keeps those that began or ended at or after it |
 | \`GET /api/v1/status-pages\` | Your status pages, with their theme and look, overall status, monitors by group, open incidents, maintenance, posts, \`emailUpdates\` and the number of confirmed email \`subscribers\` |`,

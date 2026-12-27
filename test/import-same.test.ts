@@ -408,6 +408,34 @@ describeDatabase("a second import", () => {
         expect(report.created.monitors).toBe(0);
         expect(said).toContain(": Certificate (days before the certificate expires)");
     });
+
+    it("creates no copy of a certificate monitor that the update made accept any certificate", async () => {
+        const { run, rows, edit } = await setUp();
+        const file = yaml([
+            { name: "Strict", url: "tls://example.com:443" },
+            { name: "Loose", url: "tls://example.com:443", client: { insecure: true } },
+            {
+                name: "Web",
+                url: "https://example.org",
+                conditions: ["[CERTIFICATE_EXPIRATION] > 240h"],
+            },
+        ]);
+        await run(file);
+        const accepts = async () =>
+            Object.fromEntries((await rows()).map((m: any) => [m.name, m.ignoreTls]));
+        expect(await accepts()).toEqual({
+            Strict: false,
+            Loose: true,
+            Web: false,
+            "Web certificate": false,
+        });
+        await edit("Strict", { ignoreTls: true, name: "Renamed" });
+        await edit("Web certificate", { ignoreTls: true });
+        const { report, said } = await run(file);
+        expect(report.created.monitors).toBe(0);
+        expect(await rows()).toHaveLength(4);
+        expect(said).toContain("Web certificate (accepting any certificate)");
+    });
 });
 
 describe("Gatus: what was said wrong without a word", () => {
@@ -440,7 +468,7 @@ describe("Gatus: what was said wrong without a word", () => {
 
     it("says so when Gatus accepted any certificate", () => {
         const insecure = { name: "a", url: "tls://example.com:443", client: { insecure: true } };
-        expect(read(insecure).warnings.join("\n")).toMatch(/has expired, .*: a$/m);
+        expect(read(insecure).warnings.join("\n")).toMatch(/has expired or .*: a$/m);
     });
 });
 

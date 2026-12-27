@@ -55,7 +55,7 @@ Pick one of ten themes, set your brand colour and use your own domain. No CSS ne
   </tr>
 </table>
 
-- **Checks:** HTTP(S) with keyword and JSON rules, TCP, ping, DNS, WebSocket, push heartbeats and certificate expiry, as often as every 20 seconds.
+- **Checks:** HTTP(S) with keyword and JSON rules, TCP, ping, DNS, WebSocket, push heartbeats and certificates (expiry, host and issuer), as often as every 20 seconds.
 - **Other people's outages:** follow the public status page of a provider (Atlassian Statuspage, Instatus or another Wakebird). Prometheus Alertmanager can send its alerts in too.
 - **Alerts:** 16 kinds of channel, such as Slack, Discord, Teams, Telegram, email, PagerDuty and webhooks. [Apprise](https://github.com/caronc/apprise) adds many more, if you run its API server. You get one alert when a monitor goes down and one when it is back.
 - **Status pages:** incident updates, email subscribers, an RSS feed, up to 90 days of history, and a password if you want one.

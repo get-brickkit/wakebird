@@ -79,7 +79,15 @@ const monitor = (id: string, extra: Partial<MonitorView> = {}): MonitorView => (
     retries: 1,
     maintenance: false,
     downSince: null,
-    last: { ok: true, status: 200, latencyMs: 120, certDaysLeft: null, error: null, at: 1000 },
+    last: {
+        ok: true,
+        status: 200,
+        latencyMs: 120,
+        certDaysLeft: null,
+        certNote: null,
+        error: null,
+        at: 1000,
+    },
     heartbeats: [],
     uptime24h: 100,
     uptime30d: 100,
@@ -2192,6 +2200,40 @@ describe("status page settings, passwords and badges", () => {
         };
         expect(heading("push", "Push address")).toBe("h2");
         expect(heading("alertmanager", "Webhook address")).toBe("h2");
+    });
+
+    it("says what a certificate monitor accepts, and claims no check that was not made", () => {
+        const last = monitor("m").last!;
+        const page = (extra: Partial<MonitorView>, certNote: string | null, ok = true) =>
+            JSON.stringify(
+                monitorPage(
+                    Html.inertHtml as never,
+                    signedIn({
+                        monitors: [
+                            monitor("m", {
+                                type: "cert",
+                                last: { ...last, ok, certNote },
+                                ...extra,
+                            }),
+                        ],
+                    }),
+                    "m",
+                ),
+            );
+        const accepts = "accepts a certificate of any host";
+        const note = "certificate is not trusted: it is self-signed";
+        expect(page({ ignoreTls: true }, note)).toContain(`Last check: ${note}.`);
+        expect(page({ ignoreTls: true }, "")).toContain("The last one it saw is fine");
+        const unread = page({ ignoreTls: true }, null);
+        expect(unread).toContain(accepts);
+        expect(unread).toContain("looked only at the end date");
+        expect(unread).not.toContain("is fine");
+        expect(page({}, null)).toContain("looked only at the end date");
+        for (const quiet of [page({}, ""), page({ invert: true }, null), page({}, note, false)]) {
+            expect(quiet).not.toContain(accepts);
+            expect(quiet).not.toContain("Last check:");
+            expect(quiet).not.toContain("only at the end date");
+        }
     });
 
     it("says when an Alertmanager monitor's details could not be loaded, though it has no chart", () => {

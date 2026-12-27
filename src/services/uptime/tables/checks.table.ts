@@ -16,6 +16,8 @@ export const checks = pgTable(
         waitMs: integer("wait_ms"),
         downloadMs: integer("download_ms"),
         certDaysLeft: integer("cert_days_left"),
+        /** See `Outcome`. */
+        certNote: text("cert_note"),
         error: text("error"),
         maintenance: boolean("maintenance").notNull().default(false),
         checkedAt: ms("checked_at").notNull(),

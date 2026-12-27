@@ -47,11 +47,11 @@ export const MONITOR_KINDS: Readonly<Record<MonitorType, MonitorKind>> = {
     },
     tcp: { label: "TCP port", address: "hostPort", source: "probe", settings: ["maxResponse"] },
     cert: {
-        label: "Certificate expiry (HTTPS)",
+        label: "Certificate (HTTPS)",
         address: "url",
         example: "https://example.com",
         source: "probe",
-        settings: ["certWarn"],
+        settings: ["certWarn", "ignoreTls"],
     },
     ping: { label: "Ping (ICMP)", address: "host", source: "probe", settings: ["maxResponse"] },
     dns: {

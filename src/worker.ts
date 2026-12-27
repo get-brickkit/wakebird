@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { examine } from "./check";
+import { examine, type Target } from "./check";
 import { errorMessage } from "./logic";
 import { probeLayer } from "./probe";
 import {
@@ -16,6 +16,14 @@ const REQUEST_TIMEOUT_MS = 15_000;
 const UNREACHABLE_MS = 2_000;
 /** A refusal that only a person can lift: asked again rarely, so the log stays readable. */
 const REFUSED_MS = 30_000;
+
+export const targetOf = ({ monitor, checksCertificates }: Job): Target => ({
+    ...monitor,
+    ignoreTls: monitor.ignoreTls || (monitor.type === "cert" && !checksCertificates),
+    orgId: "",
+    components: [],
+    degradedIsDown: false,
+});
 
 /**
  * A location: it asks the server for checks, runs them with the server's own probe code, under its own guard for
@@ -50,11 +58,13 @@ export async function runWorker(env: Record<string, string | undefined> = proces
         trouble = problem;
     };
 
-    const run = async ({ lease, monitor }: Job) => {
+    const run = async (job: Job) => {
+        const { lease } = job;
         running++;
         try {
-            const target = { ...monitor, orgId: "", components: [], degradedIsDown: false };
-            const outcome = await Effect.runPromise(examine(target).pipe(Effect.provide(probes)));
+            const outcome = await Effect.runPromise(
+                examine(targetOf(job)).pipe(Effect.provide(probes)),
+            );
             finished.push({ lease, ...outcome, timing: outcome.timing ?? null });
         } catch (cause) {
             console.error("[worker] A check broke:", cause);

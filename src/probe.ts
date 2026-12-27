@@ -2,11 +2,11 @@ import { Resolver } from "node:dns/promises";
 import http from "node:http";
 import https from "node:https";
 import { isIP } from "node:net";
-import { connect as tlsConnect } from "node:tls";
+import { checkServerIdentity, connect as tlsConnect, type PeerCertificate } from "node:tls";
 import { Context, Data, Effect, Layer } from "effect";
 import type { Timing } from "../web/shared/timing";
 import { createPageReader, type Look, type LookOptions } from "./status-page";
-import { DAY_MS, errorMessage } from "./logic";
+import { DAY_MS, errorMessage, shorten, storable } from "./logic";
 import {
     connectTo,
     firstAddress,
@@ -70,6 +70,10 @@ export interface DnsObservation {
 }
 export interface CertObservation {
     daysLeft: number;
+    /** When it becomes valid, if it is not yet. */
+    startsAt: number | null;
+    /** What is wrong with it beside its own dates, or empty. */
+    note: string;
     latencyMs: number;
 }
 
@@ -97,6 +101,67 @@ const attempt = <A>(timeoutMs: number, run: (signal: AbortSignal) => Promise<A>)
             Effect.fail(new ProbeFailed({ reason: `timed out after ${timeoutMs / 1000}s` })),
         ),
     );
+
+const KNOWN_NAMES = 2;
+
+/** The names of a certificate come from the server, so they are kept short. */
+const hostProblem = (host: string, certificate: PeerCertificate): string | null => {
+    if (!checkServerIdentity(host, certificate)) return null;
+    const names = certificate.subjectaltname
+        ? certificate.subjectaltname
+              .split(", ")
+              .map((name) => name.replace(/^(DNS|IP Address):/, ""))
+        : [certificate.subject?.CN ?? []].flat();
+    const more = names.length - KNOWN_NAMES;
+    const known = names.slice(0, KNOWN_NAMES).map((name) => shorten(name, 40));
+    const whose =
+        names.length === 0
+            ? "it names no host"
+            : names.includes(host)
+              ? `it has ${shorten(host, 60)} only as its common name, which does not count for an address`
+              : `it is for ${known.join(", ")}${more > 0 ? ` and ${more} more` : ""}, not for ${shorten(host, 60)}`;
+    return `belongs to another host: ${whose}`;
+};
+
+const UNKNOWN_ISSUER =
+    "its issuer is not known here, or the server does not send the intermediate certificate";
+const UNTRUSTED: Record<string, string> = {
+    DEPTH_ZERO_SELF_SIGNED_CERT: "it is self-signed",
+    SELF_SIGNED_CERT_IN_CHAIN: "its issuer is not known here",
+    UNABLE_TO_GET_ISSUER_CERT: UNKNOWN_ISSUER,
+    UNABLE_TO_GET_ISSUER_CERT_LOCALLY: UNKNOWN_ISSUER,
+    UNABLE_TO_VERIFY_LEAF_SIGNATURE: UNKNOWN_ISSUER,
+    CERT_HAS_EXPIRED: "a certificate of its issuer has expired",
+    CERT_NOT_YET_VALID: "a certificate of its issuer is not valid yet",
+};
+
+/** `refusal` is what TLS said of the chain. It also names the host, which `hostProblem` says in better words. */
+const trustProblem = (refusal: unknown): string | null => {
+    const code = refusal ? String((refusal as { code?: unknown }).code ?? refusal) : "";
+    return code === "" || code === "ERR_TLS_CERT_ALTNAME_INVALID"
+        ? null
+        : `not trusted: ${UNTRUSTED[code] ?? code.toLowerCase().replaceAll("_", " ")}`;
+};
+
+const judgeCertificate = (host: string, certificate: PeerCertificate, refusal: unknown) => {
+    const now = Date.now();
+    const expires = Date.parse(certificate.valid_to ?? "");
+    if (Number.isNaN(expires)) throw new Error("no certificate presented");
+    const starts = Date.parse(certificate.valid_from);
+    const startsAt = starts > now ? starts : null;
+    const other = hostProblem(host, certificate);
+    // TLS names one fault. With wrong dates of its own, that is the one, and the monitor is down for it.
+    const untrusted = startsAt !== null || expires <= now ? null : trustProblem(refusal);
+    const note =
+        other && untrusted
+            ? `certificate ${other}. It is ${untrusted}`
+            : other
+              ? `certificate ${other}`
+              : untrusted
+                ? `certificate is ${untrusted}`
+                : "";
+    return { daysLeft: Math.floor((expires - now) / DAY_MS), startsAt, note: storable(note) };
+};
 
 const elapsed = (started: number) => Math.round(performance.now() - started);
 
@@ -217,21 +282,21 @@ export const probeLayer = (net: Net) => {
                                 host: address,
                                 port,
                                 servername: isIP(bare(host)) ? undefined : host,
-                                // It reads the end date of any certificate, also an expired one, and sends nothing.
+                                // It says itself what is wrong with a certificate, and sends nothing.
                                 // codeql[js/disabling-certificate-validation]
                                 rejectUnauthorized: false,
                             },
                             () => {
-                                const { valid_to } = socket.getPeerCertificate();
                                 const latencyMs = elapsed(started);
+                                const certificate = socket.getPeerCertificate();
+                                const refusal = socket.authorizationError;
                                 socket.end();
-                                const expires = Date.parse(valid_to ?? "");
-                                if (Number.isNaN(expires))
-                                    return reject(new Error("no certificate presented"));
-                                resolve({
-                                    daysLeft: Math.floor((expires - Date.now()) / DAY_MS),
-                                    latencyMs,
-                                });
+                                try {
+                                    const seen = judgeCertificate(bare(host), certificate, refusal);
+                                    resolve({ ...seen, latencyMs });
+                                } catch (error) {
+                                    reject(error);
+                                }
                             },
                         );
                         socket.on("error", reject);

@@ -24,6 +24,8 @@ export const Result = Schema.Struct({
     certDaysLeft: Schema.NullOr(Schema.Int),
     error: Schema.NullOr(Schema.String),
     timing: Schema.NullOr(Timing),
+    /** A worker up to 0.2.3 does not send it: it looks only at the end date. A server up to 0.2.3 ignores it. */
+    certNote: Schema.optional(Schema.NullOr(Schema.String)),
 });
 export type Result = typeof Result.Type;
 
@@ -45,6 +47,11 @@ type ServerOnly = "orgId" | "components" | "degradedIsDown";
 export interface Job {
     lease: string;
     monitor: Omit<Target, ServerOnly>;
+    /**
+     * `ignoreTls` means something for a certificate monitor. A server up to 0.2.3 does not say so: there it is
+     * `false` for monitors that accept any certificate.
+     */
+    checksCertificates?: true;
 }
 
 export interface SyncResponse {
