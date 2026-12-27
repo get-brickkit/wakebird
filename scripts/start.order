@@ -1,5 +1,5 @@
 aot-order v1
-E .brick-build-NMIEDC/bundle.js
+E .brick-build-NMIEDC/server.js
 M 0 node:crypto
 F 0 0 b0 569233239 1:1 
 M 1 internal:streams/lazy_transform
@@ -181,7 +181,7 @@ F 16 11 e0 - 265:14 SafeSet
 F 16 11 b0 - 265:14 SafeSet
 F 66 73 b0 - 692:1 defineColorAlias
 F 38 47 b0 - 793:3 inspect
-M 67 .brick-build-NMIEDC/bundle.js
+M 67 .brick-build-NMIEDC/server.js
 F 67 0 b0 256421070 1:1 
 F 67 0 o0 256421070 1:1 
 F 67 1 b0 - 56:34 

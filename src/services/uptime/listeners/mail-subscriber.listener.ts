@@ -18,7 +18,7 @@ export const mailSubscriber = uptime.listener({
     name: "mail-subscriber",
     on: uptime.events.subscriberMail,
     concurrency: 4,
-    // Waits double up to five minutes, so a mail server has about an hour to come back.
+    // Waits double up to five minutes, and Brick adds up to half of each: a mail server has 1 to 1.5 hours to come back.
     maxAttempts: 20,
     errors: [NotifyFailed],
     // Asking again about a dead address, or sending refused mail again, costs the sender its reputation.
