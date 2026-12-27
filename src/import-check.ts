@@ -385,6 +385,21 @@ export async function comparePlan(db: any, orgId: string, plan: Plan): Promise<P
                 };
             }),
         ]);
+        // A window holds back alerts, so it is not put on a monitor that may be another one.
+        const isMoved = (ref: string) => existing.get(ref)?.differs.includes("address") ?? false;
+        const unlinked = windows.flatMap((w) =>
+            w.monitorRefs.filter(isMoved).map((ref) => `${nameOf.get(ref)} (${w.title})`),
+        );
+        windows = windows.flatMap((w) => {
+            const monitorRefs = w.monitorRefs.filter((ref) => !isMoved(ref));
+            if (monitorRefs.length > 0) return [{ ...w, monitorRefs }];
+            skipped.push({
+                kind: "window",
+                name: w.title,
+                reason: "its monitors are already there with another address",
+            });
+            return [];
+        });
         windows = windows.filter((w) => {
             const reason = exposure(w, w.monitorRefs.map(idOf));
             if (reason) skipped.push({ kind: "window", name: w.title, reason });
@@ -400,6 +415,10 @@ export async function comparePlan(db: any, orgId: string, plan: Plan): Promise<P
         notes.push(
             `${kept} New: ${names}. Push monitors, status pages and maintenance windows are always created again, so delete the copies you do not need.`,
         );
+        if (unlinked.length > 0)
+            notes.push(
+                `Already there with another address, so these were not added to their maintenance window: ${counted(unlinked)}`,
+            );
         // A monitor that is kept has its own channels.
         const before = silentNote(plan.monitors, plan.channels);
         const after = silentNote(fresh, plan.channels);

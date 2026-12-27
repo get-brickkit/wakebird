@@ -261,6 +261,35 @@ describeDatabase("a second import", () => {
         expect(await x.rows(statusPages)).toEqual([]);
     });
 
+    it("does not hold back the alerts of a monitor with another address", async () => {
+        const { run, x, rows } = await setUp();
+        const window = { ...WINDOW, active: 1, strategy: "recurring-interval", interval_day: 1 };
+        await run(kuma([page(1, "API", { url: "https://example.com/internal" })]));
+        const { report, said } = await run(
+            kuma([page(1, "API"), page(2, "New", { url: "https://new.example.com/" })], {
+                maintenance: [
+                    { ...window, id: 1, title: "Both" },
+                    { ...window, id: 2, title: "Alone" },
+                ],
+                monitor_maintenance: [
+                    { id: 1, maintenance_id: 1, monitor_id: 1 },
+                    { id: 2, maintenance_id: 1, monitor_id: 2 },
+                    { id: 3, maintenance_id: 2, monitor_id: 1 },
+                ],
+            }),
+        );
+        const fresh = (await rows()).find((m) => m.name === "New");
+        expect(await x.rows(maintenance)).toMatchObject([
+            { title: "Both", monitorIds: [fresh.id] },
+        ]);
+        expect(said).toContain("not added to their maintenance window: API (Both), API (Alone)");
+        expect(report.skipped).toContainEqual({
+            kind: "window",
+            name: "Alone",
+            reason: "its monitors are already there with another address",
+        });
+    });
+
     it("creates nothing new over what 0.2.3 made of a Gatus file, and says what is not as in the file", async () => {
         const { run, rows, edit } = await setUp();
         const file = yaml([{ name: "Certificate", url: "tls://example.com:443" }]);
@@ -297,6 +326,8 @@ describe("Gatus: what was said wrong without a word", () => {
         expect(days(["[CONNECTED] == true"])).toBe(0);
         expect(days(["[CERTIFICATE_EXPIRATION] > 0s"])).toBe(0);
         expect(days(["[CERTIFICATE_EXPIRATION] > 240h"])).toBe(10);
+        // It cannot be read, and is named as dropped. The usual 14 days stay.
+        expect(days(["48h < [CERTIFICATE_EXPIRATION]"])).toBeUndefined();
     });
 
     it("says so when Gatus accepted any certificate", () => {

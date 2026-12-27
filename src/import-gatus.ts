@@ -556,8 +556,13 @@ export function parseGatusConfig(yamlText: string): Plan {
             }
             const { refs, retries } = alertsOf(label, e);
             if (retries !== undefined) spec.retries = retries;
-            // Without a condition on it, Gatus is content until the certificate has expired.
-            if (spec.type === "cert") spec.certWarnDays = certDays ?? 0;
+            // Without a condition on it, Gatus is content until the certificate has expired. After one that was dropped,
+            // the usual warning is safer.
+            const isExpiryAsked = /\[CERTIFICATE_EXPIRATION\]/i.test(
+                JSON.stringify(e.conditions ?? ""),
+            );
+            if (spec.type === "cert" && (certDays !== null || !isExpiryAsked))
+                spec.certWarnDays = certDays ?? 0;
             if (spec.type === "cert" && spec.ignoreTls)
                 losses.add(
                     "Certificate monitors are down when the certificate has expired, also where Gatus accepted any certificate",

@@ -952,7 +952,7 @@ A monitor is already there when it asks the same address the same question and e
 
 You may have changed a monitor since the last import. Then the plan names it:
 
-- **Already there with other settings:** it has the same name, or the same address and the same kind of check, but not the same settings. It is not created again, and yours is not changed. The warning says which settings differ. If the one in the file is another monitor, add it by hand.
+- **Already there with other settings:** it has the same name, type and host, or the same address and the same kind of check, but not the same settings. When its address differs, it is not put on an imported status page or in an imported maintenance window. It is not created again, and yours is not changed. The warning says which settings differ. If the one in the file is another monitor, add it by hand.
 - **New, though one that is there looks like it:** it is created. Delete one of the two if they are the same.
 
 ## If you imported with 0.2.1 or older
