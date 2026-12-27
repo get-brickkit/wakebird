@@ -7,10 +7,21 @@ import { Option } from "effect";
 import { Html } from "foldkit";
 import { pagePolicy } from "../src/page-policy";
 import { statusPages } from "../src/schema";
-import { AppRoute, Message, SESSION, emptyModel, update, view, type ModelType } from "../web/app";
+import {
+    AppRoute,
+    Message,
+    SESSION,
+    emptyModel,
+    refreshEvery,
+    update,
+    view,
+    type ModelType,
+} from "../web/app";
 import { ditherSheet } from "../web/dither";
 import type { PublicPage } from "../web/schemas";
 import { DEFAULT_LOOK, DESIGN_IDS } from "../web/shared/designs";
+import { arrived, sendOn } from "../web/send-on";
+import { DOCS } from "../web/docs";
 import { textField } from "../web/view/ui";
 import { describeDatabase } from "./db";
 import { expectStatus, open, type Account } from "./helpers";
@@ -404,13 +415,79 @@ describe("a custom domain that the server did not see", () => {
     const loaded = (policy: boolean) =>
         update(emptyModel(AppRoute.Home(), 0), Message.LoadedInstance({ instance, policy }));
 
-    it("goes to the address that has the policy, and draws no page before", () => {
+    it("is not drawn, but sent on to the address that has the policy", () => {
         const { model, commands } = loaded(false);
         expect(model.route._tag).toBe("Home");
-        expect(commands).toMatchObject([
-            { name: "ReplaceDocument", args: { href: "/status/acme" } },
-        ]);
+        expect(commands).toMatchObject([{ name: "SendOn", args: { slug: "acme" } }]);
         expect(loaded(true).model.route).toMatchObject({ _tag: "Status", slug: "acme" });
+    });
+
+    it("shows what the owner can do when it could not be sent on, and asks for no page", () => {
+        const { model, commands } = update(loaded(false).model, Message.FailedSendOn());
+        expect(commands ?? []).toEqual([]);
+        for (const session of [SESSION.SignedOut, SESSION.Loading]) {
+            const shown = { ...model, session };
+            expect(refreshEvery(shown)).toBe(0);
+            const drawn = JSON.stringify(view(shown, Html.inertHtml as never).body);
+            expect(drawn).toContain("This status page cannot be shown here");
+            expect(drawn).toContain("/docs/configuration#behind-a-proxy");
+        }
+        expect(DOCS.find((d) => d.slug === "configuration")!.md).toContain("\n## Behind a proxy\n");
+    });
+
+    const tabWith = (storage: () => Storage, search = "", hash = "") => {
+        const opened: string[] = [];
+        const replace = (href: string | URL) => void opened.push(String(href));
+        return { opened, storage, location: { search, hash, replace } };
+    };
+    const memory = () => {
+        const kept = new Map<string, string>();
+        return {
+            getItem: (key: string) => kept.get(key) ?? null,
+            setItem: (key: string, value: string) => void kept.set(key, value),
+            removeItem: (key: string) => void kept.delete(key),
+        } as unknown as Storage;
+    };
+
+    it("is sent on once for each page, with its query and hash", () => {
+        const storage = memory();
+        const tab = tabWith(() => storage, "?from=mail", "#main");
+        expect(sendOn("acme", tab)).toBe(true);
+        expect(sendOn("acme", tab)).toBe(false);
+        expect(sendOn("other", tab)).toBe(true);
+        expect(tab.opened).toEqual(["/status/acme?from=mail#main", "/status/other?from=mail#main"]);
+    });
+
+    it("is sent on again after the page arrived with its policy, and not before", () => {
+        const storage = memory();
+        const tab = tabWith(() => storage);
+        sendOn("acme", tab);
+        arrived("acme", false, tab.storage);
+        arrived("other", true, tab.storage);
+        expect(sendOn("acme", tab)).toBe(false);
+        arrived("acme", true, tab.storage);
+        expect(sendOn("acme", tab)).toBe(true);
+        expect(tab.opened).toHaveLength(2);
+    });
+
+    it("is never sent on by a tab that cannot remember it", () => {
+        const refuse = () => {
+            throw new DOMException("The operation is insecure.", "SecurityError");
+        };
+        const cannot: (() => Storage)[] = [
+            () => undefined as never,
+            () => null as never,
+            refuse,
+            () => ({ ...memory(), getItem: refuse }) as Storage,
+            () => ({ ...memory(), setItem: refuse }) as Storage,
+            () => ({ ...memory(), setItem: () => {} }) as Storage,
+        ];
+        for (const storage of cannot) {
+            const tab = tabWith(storage);
+            expect(sendOn("acme", tab)).toBe(false);
+            expect(tab.opened).toEqual([]);
+            arrived("acme", true, storage);
+        }
     });
 });
 

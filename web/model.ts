@@ -110,6 +110,7 @@ export const Message = defineMessageUnion({
     ChangedUrl: { url: Url },
     ClickedLink: { request: UrlRequest },
     CompletedNavigate: {},
+    FailedSendOn: {},
     /** Changes nothing: Mount needs a Message to report. */
     CompletedMountBackdrop: {},
     CompletedMountPreview: {},

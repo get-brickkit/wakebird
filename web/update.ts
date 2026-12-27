@@ -18,7 +18,7 @@ import {
     LoadApiKeys,
     LoadDetail,
     LoadHref,
-    ReplaceDocument,
+    SendOn,
     LoadInvite,
     LoadChannels,
     LoadLocations,
@@ -79,7 +79,7 @@ import {
 import { hasSetting, isMonitorType } from "./shared/monitor-types";
 import type { Channel, StatusPage } from "./schemas";
 import type { Url } from "foldkit/url";
-import { AppRoute, needsAccount, placeOf, settingsTab, statusRouter, urlToRoute } from "./route";
+import { AppRoute, needsAccount, placeOf, settingsTab, urlToRoute } from "./route";
 import { ssoError } from "./view/sso";
 import { fillList, searchUpdate } from "./search";
 import { emptySearch } from "./search-model";
@@ -452,6 +452,7 @@ export const update = (model: Model, message: Message): Result =>
             };
         },
         CompletedNavigate: () => ({ model }),
+        FailedSendOn: () => ({ model: { ...model, route: AppRoute.Unshown() } }),
         CompletedMountBackdrop: () => ({ model }),
         CompletedMountPreview: () => ({ model }),
         // A late answer for a page the person has left must not replace the one they are on.
@@ -557,7 +558,7 @@ export const update = (model: Model, message: Message): Result =>
                           commands: [LoadPublic({ slug })],
                       }
                     : // Behind a proxy that hides the domain, the server sends the root without a policy. This address has it.
-                      { model, commands: [ReplaceDocument({ href: statusRouter({ slug }) })] };
+                      { model, commands: [SendOn({ slug })] };
             return model.route._tag === "Setup" && !instance.setupNeeded
                 ? { model: { ...model, instance }, commands: [Replace({ href: "/signin" })] }
                 : fillList({ ...model, instance });

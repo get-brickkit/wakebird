@@ -1155,6 +1155,8 @@ Run Wakebird behind a reverse proxy that adds TLS, and forward the client addres
 
 Pass the original \`Host\` header too (nginx: \`proxy_set_header Host $host;\`). The server knows a [custom domain](/docs/status-pages) by it. Without it, visitors of the domain are sent on to \`/status/<slug>\`, where the page gets its \`Content-Security-Policy\`, and the feed at \`/rss\` does not work.
 
+A proxy that hides the original \`Host\` must at least let \`/status/<slug>\` through on the custom domain. If it blocks that address, visitors get the proxy's own error, such as a 403. If it sends that address back to \`/\`, they get a message that the page cannot be shown. Passing \`Host\` avoids both.
+
 When the proxy sends a \`Content-Security-Policy\` of its own, the browser applies both, so a strict one can hide the logo or parts of the page.`,
     },
     {
