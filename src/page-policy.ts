@@ -13,6 +13,8 @@ const SENT_ON: [from: RegExp, to: string[]][] = [
         [
             "https://avatars.githubusercontent.com",
             "https://raw.githubusercontent.com",
+            // The files in Git LFS.
+            "https://media.githubusercontent.com",
             "https://release-assets.githubusercontent.com",
         ],
     ],

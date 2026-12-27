@@ -507,7 +507,7 @@ The server sends each status page with a \`Content-Security-Policy\` header. The
 | Styles | This server, the page's custom CSS and Google Fonts |
 | Scripts and requests | This server only. No inline scripts |
 
-- **A logo or header image that redirects to another host is not shown**, with these exceptions: \`github.com\` (profile pictures, \`/raw/\` and \`?raw=true\` links, release files), \`Special:FilePath\` on Wikimedia Commons and Wikipedia, and the same name with or without \`www.\`. For any other, save the image and host it yourself. Its final address may work too, but some of those expire.
+- **A logo or header image that redirects to another host is not shown**, with these exceptions: \`github.com\` (profile pictures, \`/raw/\` and \`?raw=true\` links, release files, but not pictures from issues and comments), \`Special:FilePath\` on Wikimedia Commons and Wikipedia, and the same name with or without \`www.\`. For any other, save the image and host it yourself. Its final address may work too, but some of those expire.
 - **An image on a host with an underscore in its name, or on an IPv6 address, is not shown**: browsers do not accept those in a policy.
 - **A script that your proxy adds to pages does not run**, such as an analytics snippet.
 - An open page keeps the policy it came with. After a logo or header image moves to another host, or appears by a change of theme, visitors see it when they reload. Think of a screen on the wall.

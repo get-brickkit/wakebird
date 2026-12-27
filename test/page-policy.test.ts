@@ -192,7 +192,7 @@ describe("the policy of a status page", () => {
     it("names where a logo is known to redirect to, and nothing for its neighbours", () => {
         const further = (logoUrl: string) =>
             imagesIn(pagePolicy("n", { ...images, design: "signal", logoUrl }))!.slice(2);
-        const github = ["avatars", "raw", "release-assets"].map(
+        const github = ["avatars", "raw", "media", "release-assets"].map(
             (name) => `https://${name}.githubusercontent.com`,
         );
         expect(further("https://github.com/acme.png")).toEqual([
