@@ -6,6 +6,7 @@ import { normalizeConfig } from "./channels";
 import { cut } from "./logic";
 import { receiversBlock } from "../web/shared/alertmanager";
 import { MONITOR_KINDS, secretUrl, unhandled, type MonitorType } from "../web/shared/monitor-types";
+import { forAddress, type MonitorRow } from "./same-monitor";
 import { channels, monitors } from "./schema";
 
 export type Call = (name: string, input?: unknown) => Promise<any>;
@@ -174,13 +175,17 @@ export async function findChannel(
     ).find((c: { config: ChannelConfig }) => wanted.config && key(c.config) === key(wanted.config));
 }
 
+/**
+ * The monitor that `setup` reuses for an address. It asks for a plain check, so any monitor of the address will do: a
+ * second call must not make another one because a person added a keyword since.
+ */
 export async function findMonitor(
     db: any,
     orgId: string,
     fields: Record<string, unknown>,
 ): Promise<{ id: string; name: string; channelIds: string[] } | undefined> {
-    const [existing] = await db
-        .select({ id: monitors.id, name: monitors.name, channelIds: monitors.channelIds })
+    const rows: MonitorRow[] = await db
+        .select()
         .from(monitors)
         .where(
             and(
@@ -190,8 +195,9 @@ export async function findMonitor(
                 eq(monitors.host, (fields.host as string | undefined) ?? ""),
                 eq(monitors.port, (fields.port as number | undefined) ?? 0),
             ),
-        );
-    return existing;
+        )
+        .orderBy(monitors.createdAt, monitors.id);
+    return forAddress(rows, fields);
 }
 
 const howToCall = (type: MonitorType, address: string, monitorId: string) => {

@@ -213,7 +213,7 @@ function conditions(losses: Losses, name: string, spec: MonitorSpec, list: unkno
             if (secs !== null && (op === ">" || op === ">=") && watched)
                 certDays = losses.fit(
                     Math.ceil(secs / 86_400),
-                    1,
+                    0,
                     365,
                     name,
                     "days before a certificate expires",
@@ -240,6 +240,11 @@ function conditions(losses: Losses, name: string, spec: MonitorSpec, list: unkno
                 drop();
                 continue;
             }
+            if (pat === null && spec.type === "dns")
+                losses.add(
+                    "Gatus compared the whole DNS answer. Wakebird only looks for the value in it, so 1.1.1.10 counts as up where you expect 1.1.1.1. Check these",
+                    name,
+                );
             if (parts.length > 1 || (!isLoose && (pat !== null || spec.type !== "dns"))) change();
             // Gatus writes these records with a dot at the end, and the resolver here without it.
             const isName = spec.type === "dns" && /^(NS|CNAME|MX)$/.test(spec.dnsType ?? "");
@@ -551,7 +556,13 @@ export function parseGatusConfig(yamlText: string): Plan {
             }
             const { refs, retries } = alertsOf(label, e);
             if (retries !== undefined) spec.retries = retries;
-            if (certDays !== null && spec.type === "cert") spec.certWarnDays = certDays;
+            // Without a condition on it, Gatus is content until the certificate has expired.
+            if (spec.type === "cert") spec.certWarnDays = certDays ?? 0;
+            if (spec.type === "cert" && spec.ignoreTls)
+                losses.add(
+                    "Certificate monitors are down when the certificate has expired, also where Gatus accepted any certificate",
+                    label,
+                );
             plan.monitors.push({
                 ref: `e:${i}`,
                 spec,

@@ -13,6 +13,7 @@ import {
     type PlanPage,
     type PlanWindow,
 } from "./import-plan";
+import { matchMonitors, type Matches, type MonitorRow } from "./same-monitor";
 import { maintenance, monitors, statusPages } from "./schema";
 import { channel, channelConfig } from "./services/uptime/resources/channel/channel.resource";
 import { maintenanceResource } from "./services/uptime/resources/maintenance/maintenance.resource";
@@ -254,59 +255,67 @@ export async function checkPlan(plan: Plan, realNet: Net): Promise<Plan> {
     };
 }
 
-const targetKey = (fields: Record<string, unknown>) =>
-    JSON.stringify([fields.type, fields.url ?? "", fields.host ?? "", fields.port ?? 0]);
-
-type Existing = { id: string; name: string };
-/**
- * The monitors that are there already, by the ref of the plan. Of several with the same target, the one with the same
- * name is taken, and one that no other entry has taken.
- */
+/** Which monitors of the plan are there already. One that is called has a new address each time, so it is always new. */
 export async function existingMonitors(
     db: any,
     orgId: string,
     plan: Plan,
-): Promise<Map<string, Existing>> {
-    const rows: (Existing & Record<string, unknown>)[] = await db
-        .select({
-            id: monitors.id,
-            name: monitors.name,
-            type: monitors.type,
-            url: monitors.url,
-            host: monitors.host,
-            port: monitors.port,
-        })
+): Promise<Matches<MonitorRow>> {
+    const rows: MonitorRow[] = await db
+        .select()
         .from(monitors)
-        .where(eq(monitors.orgId, orgId));
-    const byTarget = Map.groupBy(rows, targetKey);
-    const byName = Map.groupBy(rows, (row) => `${row.name}\n${targetKey(row)}`);
-    const found = new Map<string, Existing>();
-    for (const m of plan.monitors) {
-        const fields = monitorInput(m) as Record<string, unknown>;
-        if (MONITOR_KINDS[(fields.type ?? "http") as MonitorType].address === "secret") continue;
-        const same = byName.get(`${String(fields.name)}\n${targetKey(fields)}`);
-        // The last one is left for every further entry of the same name.
-        const row =
-            (same && same.length > 1 ? same.pop() : same?.[0]) ??
-            byTarget.get(targetKey(fields))?.[0];
-        if (row) found.set(m.ref, row);
-    }
-    return found;
+        .where(eq(monitors.orgId, orgId))
+        .orderBy(monitors.createdAt, monitors.id);
+    const wanted = plan.monitors
+        .map((m) => ({ ref: m.ref, fields: monitorInput(m) as Record<string, unknown> }))
+        .filter(
+            ({ fields }) =>
+                MONITOR_KINDS[(fields.type ?? "http") as MonitorType].address !== "secret",
+        );
+    return matchMonitors(rows, wanted);
 }
+
+/** What the matching could not be sure of, by name. Only the names of settings are told: a value may be a secret. */
+const doubts = (plan: Plan, { same, similar }: Matches<MonitorRow>): string[] => {
+    const named = plan.monitors.map((m) => ({ ref: m.ref, name: m.spec.name ?? "Monitor" }));
+    const changed = named.flatMap(({ ref, name }) => {
+        const found = same.get(ref);
+        if (!found?.differs.length) return [];
+        const other = found.row.name === name ? "" : `${found.row.name}: `;
+        return [`${name} (${other}${found.differs.join(", ")})`];
+    });
+    const alike = named.flatMap(({ ref, name }) => {
+        const row = similar.get(ref);
+        return row ? [`${name} (like ${row.name})`] : [];
+    });
+    return [
+        ...(changed.length > 0
+            ? [
+                  `Already there with other settings, so these are not created and nothing about them is changed. Compare them with your file, and add a monitor by hand if yours is another one: ${counted(changed)}`,
+              ]
+            : []),
+        ...(alike.length > 0
+            ? [
+                  `New, though a monitor that is already there looks like it. Delete one of the two if they are the same: ${counted(alike)}`,
+              ]
+            : []),
+    ];
+};
 
 const ALERTS_DURING =
     "Your monitors will alert during this maintenance. Add the window yourself if visitors may see its title, or pause the monitors for that time";
 
 /** What only the team's own data can tell: which monitors are there already, and what visitors would newly see. */
 export async function comparePlan(db: any, orgId: string, plan: Plan): Promise<Plan> {
-    const existing = await existingMonitors(db, orgId, plan);
+    const matches = await existingMonitors(db, orgId, plan);
+    const existing = matches.same;
     const skipped = [...plan.skipped];
     const notes: string[] = [];
     let { statusPages: pages, maintenance: windows, warnings } = plan;
     if (existing.size > 0) {
         const now = Date.now();
         const nameOf = new Map(plan.monitors.map((m) => [m.ref, m.spec.name ?? "Monitor"]));
-        const idOf = (ref: string) => existing.get(ref)?.id ?? ref;
+        const idOf = (ref: string) => existing.get(ref)?.row.id ?? ref;
         const running: (typeof maintenance.$inferSelect)[] = (
             await db.select().from(maintenance).where(eq(maintenance.orgId, orgId))
         ).filter((w: Window) => currentOrNext(w, now) !== null);
@@ -322,18 +331,22 @@ export async function comparePlan(db: any, orgId: string, plan: Plan): Promise<P
         pages = pages.flatMap((p) => {
             const known = shownThere.get(p.ref ?? "");
             const isFit = (ref: string) => {
-                const row = existing.get(ref);
-                if (!row) return true;
+                const found = existing.get(ref);
+                if (!found) return true;
+                const { row, differs } = found;
                 const name = nameOf.get(ref)!;
                 const isOther = row.name !== name.slice(0, 100);
                 const titles = [...(windowsOf.get(row.id) ?? [])];
-                if (!isOther && titles.every((title) => known?.has(title))) return true;
+                const isMoved = differs.includes("address");
+                if (!isOther && !isMoved && titles.every((title) => known?.has(title))) return true;
                 skipped.push({
                     kind: "line",
                     name: `${name} (${p.title})`,
                     reason: isOther
                         ? "visitors would see the name of another monitor, which is already there"
-                        : "visitors would see maintenance of the monitor that is already there",
+                        : isMoved
+                          ? "visitors would see the monitor that is already there, and it has another address"
+                          : "visitors would see maintenance of the monitor that is already there",
                 });
                 return false;
             };
@@ -392,6 +405,7 @@ export async function comparePlan(db: any, orgId: string, plan: Plan): Promise<P
         const after = silentNote(fresh, plan.channels);
         warnings = warnings.flatMap((w) => (w === before ? (after ?? []) : [w]));
     }
+    notes.push(...doubts(plan, matches));
     const missed = skipped.filter((s) => s.kind === "window" && isMissed(s.reason));
     if (missed.length > 0) notes.push(`${ALERTS_DURING}: ${counted(missed.map((s) => s.name))}`);
     return {

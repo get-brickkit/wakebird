@@ -370,6 +370,20 @@ describeDatabase("MCP write tools", () => {
             expect(second.monitors.filter((m: any) => m.ok).every((m: any) => m.reused)).toBe(true);
             expect(mine(await x.rows(channels))).toHaveLength(2);
             expect((await tool(x, key, "list_monitors")).data.monitors).toHaveLength(3);
+
+            // A person changed what is checked. It is still the monitor of that address.
+            const made = first.monitors[0].id;
+            await a.call(`/api/uptime/monitor/${made}`, { data: { keyword: "hello" } }, "PATCH");
+            const one = async () =>
+                (await tool(x, key, "setup_monitoring", { urls: ["https://one.test/"] })).data
+                    .monitors[0];
+            expect(await one()).toMatchObject({ id: made, reused: true });
+            // Of several, the plain check is the one that was asked for.
+            const plain = await a.call("/api/uptime/monitor", {
+                name: "p",
+                url: "https://one.test/",
+            });
+            expect(await one()).toMatchObject({ id: plain.id, reused: true });
             const page = (await tool(x, key, "get_status_page", { slug: "our-services" })).data;
             expect(page.groups[0].monitors).toHaveLength(3);
         }
