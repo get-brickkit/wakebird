@@ -123,6 +123,7 @@ export const MonitorView = Schema.Struct({
             status: Num,
             latencyMs: Schema.Number,
             certDaysLeft: Num,
+            certNote: Schema.NullOr(Schema.String),
             error: Schema.NullOr(Schema.String),
             at: Schema.Number,
             timing: Schema.NullOr(Timing),
@@ -275,6 +276,7 @@ type Beat = [
     certDaysLeft: number | null,
     error: string | null,
     parts: Parts,
+    certNote: string | null,
 ];
 
 type Parts = (number | null)[];
@@ -428,6 +430,7 @@ export function createQueries(db: any) {
                     status: checks.status,
                     certDaysLeft: checks.certDaysLeft,
                     error: checks.error,
+                    certNote: checks.certNote,
                     parts: timingParts.as("parts"),
                 })
                 .from(checks)
@@ -437,7 +440,7 @@ export function createQueries(db: any) {
                 .as("latest");
             const beats = db
                 .select({
-                    list: sql`coalesce(json_agg(json_build_array(${latest.ok}, ${latest.latencyMs}, ${latest.checkedAt}, ${latest.maintenance}, ${latest.status}, ${latest.certDaysLeft}, ${latest.error}, ${latest.parts}) order by ${latest.checkedAt} desc), '[]')`.as(
+                    list: sql`coalesce(json_agg(json_build_array(${latest.ok}, ${latest.latencyMs}, ${latest.checkedAt}, ${latest.maintenance}, ${latest.status}, ${latest.certDaysLeft}, ${latest.error}, ${latest.parts}, ${latest.certNote}) order by ${latest.checkedAt} desc), '[]')`.as(
                         "list",
                     ),
                 })
@@ -557,6 +560,7 @@ export function createQueries(db: any) {
                       status: last[4],
                       latencyMs: last[1],
                       certDaysLeft: last[5],
+                      certNote: last[8],
                       error: last[6],
                       at: last[2],
                       timing: timingOf((part) => namedParts(last[7])[part]),

@@ -174,6 +174,7 @@ export const MonitorView = Schema.Struct({
             status: NullNumber,
             latencyMs: Schema.Number,
             certDaysLeft: NullNumber,
+            certNote: Schema.NullOr(Schema.String),
             error: Schema.NullOr(Schema.String),
             at: Schema.Number,
         }),

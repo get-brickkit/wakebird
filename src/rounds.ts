@@ -24,7 +24,7 @@ import { timingOf } from "../web/shared/timing";
 import { isNoVote, type MonitorRow, type Outcome, type Target } from "./check";
 import type { uptimeEvents } from "./events";
 import type { LastFailure } from "./last-failure";
-import { cut, DAY_MS, isDue, retryWait } from "./logic";
+import { DAY_MS, isDue, retryWait, shorten, storable } from "./logic";
 import { PROTOCOL, Result, SyncRequest, type Job, type SyncResponse } from "./protocol";
 import { organization } from "./auth-schema";
 import { channels, checks, locationChecks, locations, monitors } from "./schema";
@@ -178,6 +178,7 @@ const outcomeOf = (row: typeof locationChecks.$inferSelect): Outcome => ({
     status: row.status,
     latencyMs: row.latencyMs ?? 0,
     certDaysLeft: row.certDaysLeft,
+    certNote: row.certNote,
     error: row.error,
     timing: timingOf((part) => row[part]),
 });
@@ -185,13 +186,17 @@ const outcomeOf = (row: typeof locationChecks.$inferSelect): Outcome => ({
 /** A certificate may be valid until the year 9999, or have ended before computers. */
 const clamp = (days: number) => Math.max(-1_000_000, Math.min(1_000_000, days));
 
+/** Room for all that is wrong with a certificate, whose note has a few names in it. */
+const MAX_SAID = 400;
+
 /** What a location sent, as columns. A worker is not trusted with the database's limits. */
 const columnsOf = (r: Outcome | Result) => ({
     ok: r.ok,
     status: r.status,
     latencyMs: r.latencyMs,
     certDaysLeft: r.certDaysLeft === null ? null : clamp(r.certDaysLeft),
-    error: r.error === null ? null : cut(r.error, 200),
+    certNote: r.certNote == null ? null : shorten(storable(r.certNote), MAX_SAID),
+    error: r.error === null ? null : shorten(storable(r.error), MAX_SAID),
     ...timingOf((part) => {
         const ms = r.timing?.[part];
         return typeof ms === "number" && ms >= 0 && ms <= 3_600_000 ? ms : null;
@@ -200,6 +205,7 @@ const columnsOf = (r: Outcome | Result) => ({
 
 const jobOf = (lease: string, m: MonitorRow): Job => ({
     lease,
+    ...(m.type === "cert" ? { checksCertificates: true } : {}),
     monitor: {
         type: m.type,
         url: m.url,

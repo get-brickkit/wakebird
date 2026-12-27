@@ -150,7 +150,7 @@ export const GUIDES: readonly Guide[] = [
             ["ws:// and wss://", "WebSocket monitor", "yes"],
             [
                 "tls://",
-                "Certificate monitor, down once expired unless a condition asks for more days",
+                "Certificate monitor. It checks the host and the issuer unless insecure is set, and is down once expired unless a condition asks for more days",
                 "yes",
             ],
             ["external-endpoints", "Push monitors, with new push URLs", "yes"],

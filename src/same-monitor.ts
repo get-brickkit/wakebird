@@ -72,10 +72,19 @@ const wordsOf = (value: unknown) =>
         .toLowerCase();
 const nameOf = (fields: Fields) => wordsOf(fields.name);
 const groupOf = (fields: Fields) => wordsOf(fields.group);
-const checkOf = (fields: Fields) => [
-    ...targetOf(fields),
-    ...comparedOf[typeOf(fields)].map(([name]) => valueOf(fields, name)),
-];
+const checkWithout =
+    (left: (type: MonitorType, name: keyof MonitorRow) => boolean) => (f: Fields) => [
+        ...targetOf(f),
+        ...comparedOf[typeOf(f)]
+            .filter(([name]) => !left(typeOf(f), name))
+            .map(([name]) => valueOf(f, name)),
+    ];
+const checkOf = checkWithout(() => false);
+/**
+ * Up to 0.2.3 a certificate monitor accepted any certificate, and the update wrote that down. So one from an import
+ * before it differs from its file in this, and is still the same monitor.
+ */
+const checkBefore = checkWithout((type, name) => type === "cert" && name === "ignoreTls");
 /** What is asked, and not what the answer should be. Another question is another monitor, whatever its name is. */
 const QUESTION: readonly (keyof MonitorRow)[] = ["dnsType", "dnsServer", "method", "body"];
 const questionOf = (fields: Fields) => [
@@ -86,11 +95,14 @@ const questionOf = (fields: Fields) => [
 ];
 
 type Sign = (fields: Fields) => unknown[];
-/** From the surest sign to the weakest. Only the last leaves a doubt, which `differs` puts into words. */
+/** From the surest sign to the weakest. `checkBefore` and the last one leave a doubt, which `differs` puts into words. */
 const SAME: Sign[] = [
     (f) => [nameOf(f), groupOf(f), ...checkOf(f)],
+    (f) => [nameOf(f), groupOf(f), ...checkBefore(f)],
     (f) => [nameOf(f), ...checkOf(f)],
+    (f) => [nameOf(f), ...checkBefore(f)],
     checkOf,
+    checkBefore,
     // A person changed what answer it expects.
     (f) => [nameOf(f), groupOf(f), ...questionOf(f)],
 ];

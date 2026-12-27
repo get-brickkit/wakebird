@@ -100,7 +100,10 @@ export const MONITOR_FIELDS = {
         }),
     ),
     ignoreTls: Schema.optional(
-        Schema.Boolean.annotate({ description: "http, websocket: accept an invalid certificate" }),
+        Schema.Boolean.annotate({
+            description:
+                "http, websocket: accept an invalid certificate. cert: accept one that belongs to another host or that nobody trusts (self-signed, own CA); its dates always count. Default false",
+        }),
     ),
     followRedirects: Schema.optional(
         Schema.Boolean.annotate({ description: "http: follow redirects. Default true" }),
@@ -165,7 +168,7 @@ export const MONITOR_FIELDS = {
             Schema.isLessThanOrEqualTo(365),
         ).annotate({
             description:
-                "cert: down when fewer days than this are left. 0: only once it has expired. Default 14",
+                "cert: also down when fewer days than this are left. 0: only once it has expired. Default 14",
         }),
     ),
     matchers: Schema.optional(

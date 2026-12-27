@@ -299,6 +299,7 @@ async function writeSample(db: any, orgId: string, now: number) {
                 status: type === "http" ? (up ? 200 : 503) : null,
                 latencyMs: ms,
                 certDaysLeft: url.startsWith("https") ? 61 : null,
+                certNote: type === "cert" ? "" : null,
                 error: up ? null : DOWN,
                 timing: type === "http" ? timingOf(ms) : null,
             });

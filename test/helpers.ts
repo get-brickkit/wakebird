@@ -27,6 +27,7 @@ export interface World {
     status: number;
     body: string;
     certDays: number;
+    certNote: string;
     latencyMs: number;
     timing: Timing | null;
     records: string[];
@@ -37,6 +38,7 @@ export const world = (): World => ({
     status: 200,
     body: "",
     certDays: 90,
+    certNote: "",
     latencyMs: 12,
     timing: null,
     records: ["93.184.216.34"],
@@ -74,7 +76,12 @@ export const fakeProbe = (w: World) =>
         cert: ({ host }) =>
             w.down.has(host)
                 ? Effect.fail(new ProbeFailed({ reason: "handshake failed" }))
-                : Effect.succeed({ daysLeft: w.certDays, latencyMs: w.latencyMs }),
+                : Effect.succeed({
+                      daysLeft: w.certDays,
+                      startsAt: null,
+                      note: w.certNote,
+                      latencyMs: w.latencyMs,
+                  }),
     });
 
 export const fakeNet = (

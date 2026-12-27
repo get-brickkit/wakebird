@@ -57,6 +57,8 @@ export interface Outcome {
     status: number | null;
     latencyMs: number;
     certDaysLeft: number | null;
+    /** Why a browser would refuse the certificate. Empty: it would not. `null`: only its end date was looked at, or none was read. */
+    certNote?: string | null;
     error: string | null;
     timing?: Timing | null;
     /** When a status page gave the answer this goes by. Monitors share it, and each counts it once. */
@@ -180,17 +182,27 @@ const ask = (m: Target, now: number): Effect.Effect<Reading, ProbeFailed, Probe>
             case "cert": {
                 const seen = yield* probe.cert({ ...tlsTarget(m.url), timeoutMs: m.timeoutMs });
                 return () => {
-                    const low = seen.daysLeft < m.certWarnDays;
+                    // "Ignore TLS errors" is about the host and the issuer. Nobody can use one outside its dates.
+                    const outside =
+                        seen.daysLeft < 0
+                            ? "certificate has expired"
+                            : seen.startsAt !== null
+                              ? `certificate is not valid yet: it starts on ${new Date(seen.startsAt).toISOString().slice(0, 16).replace("T", " ")} UTC`
+                              : null;
+                    const error =
+                        outside ??
+                        (seen.note !== "" && !m.ignoreTls
+                            ? seen.note
+                            : seen.daysLeft < m.certWarnDays
+                              ? `certificate expires in ${seen.daysLeft} days (warns under ${m.certWarnDays})`
+                              : null);
                     return {
-                        ok: !low,
+                        ok: error === null,
                         status: null,
                         latencyMs: seen.latencyMs,
                         certDaysLeft: seen.daysLeft,
-                        error: !low
-                            ? null
-                            : seen.daysLeft < 0
-                              ? "certificate has expired"
-                              : `certificate expires in ${seen.daysLeft} days (warns under ${m.certWarnDays})`,
+                        certNote: [outside, seen.note].filter(Boolean).join("; "),
+                        error,
                     };
                 };
             }
@@ -376,6 +388,7 @@ export function createChecks(deps: {
             latencyMs: outcome.latencyMs,
             ...outcome.timing,
             certDaysLeft: outcome.certDaysLeft,
+            certNote: outcome.certNote,
             error: outcome.error,
             maintenance: quiet,
             checkedAt: now,

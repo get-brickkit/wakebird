@@ -1,0 +1,81 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "7e78b5ef-a730-4a33-97f9-2d7dd19569d3",
+  "prevIds": [
+    "018fedf5-49e0-47cb-ac70-38641952f1af"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "checks",
+        "cert_note"
+      ],
+      "writes": [
+        "s|col|public.checks.cert_note",
+        "n|col|public.checks.cert_note",
+        "e|col|public.checks.cert_note"
+      ],
+      "reads": [
+        "n|tbl|public.checks",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "location_checks",
+        "cert_note"
+      ],
+      "writes": [
+        "s|col|public.location_checks.cert_note",
+        "n|col|public.location_checks.cert_note",
+        "e|col|public.location_checks.cert_note"
+      ],
+      "reads": [
+        "n|tbl|public.location_checks",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "checks",
+        "name": "cert_note",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "location_checks",
+        "name": "cert_note",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

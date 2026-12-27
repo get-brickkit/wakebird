@@ -890,7 +890,7 @@ suite("a round", () => {
             },
         ]);
         const row = ((await x.rows(locationChecks)) as any[]).find((r) => r.id === lease);
-        expect(row.error).toHaveLength(199);
+        expect(row.error).toHaveLength(400);
         expect(row).toMatchObject({ dnsMs: null, connectMs: 2, tlsMs: null });
     });
 

@@ -70,6 +70,7 @@ const monitorSummary = (m: typeof MonitorView.Type) => ({
     ...(MONITOR_KINDS[m.type].source === "page"
         ? { components: m.components.map((c) => c.name), degradedIsDown: m.degradedIsDown }
         : {}),
+    ...(m.type === "cert" ? { ignoreTls: m.ignoreTls } : {}),
     lastCheck: m.last
         ? {
               at: iso(m.last.at),
@@ -77,6 +78,7 @@ const monitorSummary = (m: typeof MonitorView.Type) => ({
               status: m.last.status,
               responseMs: timed(m) ? m.last.latencyMs : null,
               error: m.last.error,
+              ...(m.type === "cert" ? { certificateNote: m.last.certNote } : {}),
           }
         : null,
 });

@@ -175,6 +175,22 @@ export const listNames = (all: readonly string[]) => {
 /** Discord takes 2,000 characters, and a notice adds the monitor's name and more. */
 const MAX_REASON = 1000;
 
+const ONLY_END_DATE = "only its end date was checked, by an older version of Wakebird";
+
+/** What the locations say of the certificate. One that did not look at all of it is named, so that nothing is claimed. */
+const certNoteOf = (reports: readonly { name: string; outcome: Outcome }[]): string | null => {
+    const seen = reports.filter((r) => r.outcome.certDaysLeft !== null);
+    if (seen.every((r) => r.outcome.certNote == null)) return null;
+    const byNote = Map.groupBy(seen, (r) => r.outcome.certNote ?? ONLY_END_DATE);
+    const said = [...byNote].map(([note, from]) => ({
+        note,
+        from: listNames(from.map((r) => r.name)),
+    }));
+    if (said.length === 1) return said[0]!.note;
+    const found = said.filter((s) => s.note !== "").map((s) => `${s.from}: ${s.note}`);
+    return shorten(found.join("; "), MAX_REASON);
+};
+
 /**
  * One verdict from what each location saw, or null while the `silent` ones, who have a vote and gave no answer,
  * could still change it. "Most" is more than half. Figures come from the locations on the verdict's
@@ -212,6 +228,7 @@ export function combine(
         status: side[0]?.status ?? null,
         latencyMs: meanLatency(side),
         certDaysLeft: days.length === 0 ? null : Math.min(...days),
+        certNote: certNoteOf(reports),
         timing: meanTiming(side),
         error: !down ? null : shorten(reason, MAX_REASON),
     };

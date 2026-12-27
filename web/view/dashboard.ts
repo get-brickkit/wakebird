@@ -719,6 +719,16 @@ const monitorFields = (
         saved !== undefined &&
         model.fields[f("headers")] !== undefined &&
         touchesHost(saved.headerNames, model.fields[f("headers")]!);
+    const ignoreTls = selectField(h, model, {
+        key: f("ignoreTls"),
+        label: "Ignore TLS errors",
+        choices: YES_NO,
+        fallback: "false",
+        hint:
+            type === "cert"
+                ? "Yes accepts a certificate of another host, and one that nobody trusts. Its dates always count"
+                : undefined,
+    });
     const basics = [
         textField(h, model, {
             key: f("name"),
@@ -835,6 +845,7 @@ const monitorFields = (
                       placeholder: "14",
                       hint: "The monitor goes down when fewer days are left. 0: only once it has expired",
                   }),
+                  ignoreTls,
               ]
             : []),
         ...(source === "alerts"
@@ -922,16 +933,7 @@ const monitorFields = (
                   }),
               ]
             : []),
-        ...(has("ignoreTls")
-            ? [
-                  selectField(h, model, {
-                      key: f("ignoreTls"),
-                      label: "Ignore TLS errors",
-                      choices: YES_NO,
-                      fallback: "false",
-                  }),
-              ]
-            : []),
+        ...(has("ignoreTls") && !has("certWarn") ? [ignoreTls] : []),
     ];
     const responseChecks = [
         ...(has("keyword") && has("request")
@@ -1277,6 +1279,37 @@ const responseStats = (h: H, model: Model, m: MonitorView): Html[] => [
           ),
 ];
 
+/** What a certificate monitor that is up does not check, or did not. */
+const certBanner = (h: H, m: MonitorView): Html => {
+    // One that is upside down is up because the check failed.
+    if (m.type !== "cert" || m.invert || !m.last?.ok) return h.empty;
+    const { certNote } = m.last;
+    if (!m.ignoreTls)
+        return certNote === ""
+            ? h.empty
+            : h.p(
+                  [h.Class("banner warn"), h.Role("status")],
+                  [
+                      certNote === null
+                          ? "The last check looked only at the end date. A location with an older version of Wakebird does so until you update it."
+                          : `Last check: ${certNote}.`,
+                  ],
+              );
+    const seen =
+        certNote === null
+            ? " The last check looked only at the end date."
+            : certNote === ""
+              ? " The last one it saw is fine, so you can switch these checks on: set “Ignore TLS errors” to No."
+              : ` Last check: ${certNote}. To check the host and the issuer too, set “Ignore TLS errors” to No.`;
+    return h.div(
+        [h.Class(`banner ${certNote ? "warn" : "info"}`), h.Role("status")],
+        [
+            h.span([], [`This monitor accepts a certificate of any host and any issuer.${seen}`]),
+            button(h, "Settings", Message.ClickedEditMonitor({ id: m.id })),
+        ],
+    );
+};
+
 const followsCard = (h: H, m: MonitorView): Html =>
     !hasSetting(m.type, "statusPage")
         ? h.empty
@@ -1366,6 +1399,7 @@ const detailBody = (h: H, model: Model, m: MonitorView): readonly Html[] => {
                   ],
               )
             : h.empty,
+        certBanner(h, m),
         callCard(h, model, m),
         followsCard(h, m),
         kpiStrip(h, [

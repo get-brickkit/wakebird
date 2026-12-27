@@ -21,6 +21,8 @@ export const locationChecks = pgTable(
         waitMs: integer("wait_ms"),
         downloadMs: integer("download_ms"),
         certDaysLeft: integer("cert_days_left"),
+        /** See `Outcome`. */
+        certNote: text("cert_note"),
         error: text("error"),
     },
     (t) => [
