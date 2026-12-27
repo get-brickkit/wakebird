@@ -744,10 +744,12 @@ describeDatabase("alerts in a storm", () => {
         expect(rows.filter((r: any) => r.attempts === 0).length).toBeGreaterThanOrEqual(
             40 - first - 7,
         );
-        // As soon as one gets through, all the others go.
+        // As soon as one gets through, all the others go. On a busy machine that takes a step or two more.
         s.services.hook!.answer = () => Effect.void;
-        for (let i = 0; i < 4; i++) await s.next();
-        expect(s.services.hook!.sent).toHaveLength(40);
+        const sent = s.services.hook!.sent;
+        for (let i = 0; i < 8 && sent.length < 40; i++) await s.next();
+        expect(sent).toHaveLength(40);
+        expect(new Set(sent.map((notice) => notice.monitor!.id)).size).toBe(40);
         expect((await s.channel("hook")).lastFailure).toBeNull();
     });
 

@@ -5,7 +5,7 @@ Write the next release as a new section at the top, headed with the version and 
 image, then publishes the release with that section as its notes. A version that is already released is skipped.
 wakebird.dev/changelog is made from this file.
 
-## 0.2.3 (2026-12-26)
+## 0.2.3 (2026-12-27)
 
 **When everything goes down at once, Wakebird now takes a breath and tells you all of it.**
 
