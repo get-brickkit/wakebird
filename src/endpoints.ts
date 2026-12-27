@@ -1,11 +1,13 @@
 import * as Brick from "@brickkit/core";
 import { and, eq, isNotNull } from "drizzle-orm";
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
 import { Effect } from "effect";
 import { MAX_WEBHOOK_BYTES, parseWebhook } from "./alertmanager";
 import { badgeContent, badgeSvg, type BadgeKind } from "./badges";
 import { cut, DAY_MS, storable } from "./logic";
+import { pagePolicy, type PageImages } from "./page-policy";
 import { pageLink, rssFeed } from "./pages";
 import { SYNC_PATH } from "./protocol";
 import { firstPaint } from "../web/shared/designs";
@@ -19,13 +21,15 @@ import { statusSubscribers } from "./services/uptime/tables/status-subscribers.t
 import { cache, uptime } from "./services/uptime/uptime.service";
 import { withProviderLimit } from "./sso";
 
-interface PageHead {
+interface PageHead extends PageImages {
     noindex: boolean;
-    design: string;
     theme: string;
 }
 
-function staticHandler(dir: string, pageHead: (request: Request) => Promise<PageHead | null>) {
+/** `"unknown"`: the address of a status page, but there is no such page. Null: another page of the app. */
+type PageAt = PageHead | "unknown" | null;
+
+function staticHandler(dir: string, pageAt: (request: Request) => Promise<PageAt>) {
     const root = normalize(join(dir, sep));
     return async (request: Request) => {
         const path = decodeURIComponent(new URL(request.url).pathname);
@@ -38,21 +42,25 @@ function staticHandler(dir: string, pageHead: (request: Request) => Promise<Page
                     ? { "cache-control": "public, max-age=31536000, immutable" }
                     : {},
             });
-        const page = await pageHead(request);
-        if (page)
-            return new Response(
-                (await Bun.file(join(root, "index.html")).text()).replace(
-                    "</head>",
-                    `<style>${firstPaint(page)}</style>${page.noindex ? '<meta name="robots" content="noindex" />' : ""}</head>`,
-                ),
-                {
-                    headers: {
-                        "content-type": "text/html; charset=utf-8",
-                        "cache-control": "no-cache",
-                        ...(page.noindex ? { "x-robots-tag": "noindex" } : {}),
-                    },
+        const found = await pageAt(request);
+        if (found) {
+            const page = found === "unknown" ? null : found;
+            const nonce = randomBytes(16).toString("base64");
+            const head = [
+                `<meta property="csp-nonce" nonce="${nonce}" />`,
+                page ? `<style nonce="${nonce}">${firstPaint(page)}</style>` : "",
+                page?.noindex ? '<meta name="robots" content="noindex" />' : "",
+            ].join("");
+            const html = await Bun.file(join(root, "index.html")).text();
+            return new Response(html.replace("</head>", `${head}</head>`), {
+                headers: {
+                    "content-type": "text/html; charset=utf-8",
+                    "cache-control": "no-cache",
+                    "content-security-policy": pagePolicy(nonce, page),
+                    ...(page?.noindex ? { "x-robots-tag": "noindex" } : {}),
                 },
-            );
+            });
+        }
         return new Response(Bun.file(join(root, "index.html")), {
             headers: { "cache-control": "no-cache" },
         });
@@ -273,26 +281,37 @@ export function mountEndpoints(app: Brick.App, options: { staticDir?: string } =
         }),
     );
 
-    const pageHead = (db: any, appHost: string) => async (request: Request) => {
-        const { pathname } = new URL(request.url);
-        const slug = /^\/status\/([^/]+)\/?$/.exec(pathname)?.[1];
-        const host = hostOf(request);
-        const where = slug
-            ? eq(statusPages.slug, slug)
-            : pathname === "/" && host !== appHost
-              ? and(eq(statusPages.domain, host), isNotNull(statusPages.domainVerifiedAt))
-              : undefined;
-        if (!where) return null;
-        const [row] = (await db
-            .select({
-                noindex: statusPages.noindex,
-                design: statusPages.design,
-                theme: statusPages.theme,
-            })
-            .from(statusPages)
-            .where(where)) as PageHead[];
-        return row ?? null;
-    };
+    const pageAt =
+        (db: any, appHost: string) =>
+        async (request: Request): Promise<PageAt> => {
+            // Read as the app in the browser reads it, which skips empty parts.
+            const parts = new URL(request.url).pathname.split("/").filter(Boolean);
+            const host = hostOf(request);
+            const isStatus = parts[0] === "status" && parts.length === 2;
+            const where = isStatus
+                ? eq(statusPages.slug, parts[1]!)
+                : parts.length === 0 &&
+                  host !== appHost &&
+                  and(eq(statusPages.domain, host), isNotNull(statusPages.domainVerifiedAt));
+            const [row] = where
+                ? ((await db
+                      .select({
+                          noindex: statusPages.noindex,
+                          theme: statusPages.theme,
+                          logoUrl: statusPages.logoUrl,
+                          design: statusPages.design,
+                          brandColor: statusPages.brandColor,
+                          brandUp: statusPages.brandUp,
+                          corners: statusPages.corners,
+                          width: statusPages.width,
+                          history: statusPages.history,
+                          headerUrl: statusPages.headerUrl,
+                      })
+                      .from(statusPages)
+                      .where(where)) as PageHead[])
+                : [];
+            return row ?? (isStatus ? "unknown" : null);
+        };
     const staticDir = options.staticDir ?? staticDirFromEnv();
     const serve = (request: Request) =>
         Effect.gen(function* () {
@@ -300,7 +319,7 @@ export function mountEndpoints(app: Brick.App, options: { staticDir?: string } =
             const db = yield* Db;
             const { appHost } = yield* Settings;
             return yield* Effect.promise(() =>
-                staticHandler(staticDir, pageHead(db, appHost))(request),
+                staticHandler(staticDir, pageAt(db, appHost))(request),
             );
         });
 

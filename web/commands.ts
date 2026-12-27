@@ -4,6 +4,8 @@ import { Effect, Option, Schema } from "effect";
 import { Command, Dom, Navigation } from "foldkit";
 import { contract } from "../_brick/contract";
 import { Message } from "./model";
+import { styleNonce } from "./nonce";
+import { arrived, sendOn } from "./send-on";
 import { ApiKey, Passkey, type Channel } from "./schemas";
 
 export const api = () => createBrickClient({ baseUrl: location.origin, contract });
@@ -406,7 +408,7 @@ export const LoadWorkspace = Command.define("LoadWorkspace", {
 export const LoadInstance = Command.define("LoadInstance", {
     messages: [Message.LoadedInstance, Message.FailedRequest],
     execute: call(() => api().uptime.instance({ host: location.host })).pipe(
-        Effect.map((instance) => Message.LoadedInstance({ instance })),
+        Effect.map((instance) => Message.LoadedInstance({ instance, policy: styleNonce() !== "" })),
         Effect.catch(failed("instance")),
     ),
 });
@@ -638,7 +640,10 @@ export const LoadPublic = Command.define("LoadPublic", {
     args: { slug: Schema.String },
     messages: [Message.LoadedPublic, Message.FailedPublic],
     execute: ({ slug }) =>
-        call(() => api().uptime.publicStatus({ slug, token: savedToken(slug) })).pipe(
+        call(() => {
+            arrived(slug, styleNonce() !== "");
+            return api().uptime.publicStatus({ slug, token: savedToken(slug) });
+        }).pipe(
             Effect.map((page) => Message.LoadedPublic({ page })),
             Effect.catch((cause) =>
                 Effect.succeed(
@@ -932,6 +937,13 @@ export const Replace = Command.define("Replace", {
     args: { href: Schema.String },
     messages: [Message.CompletedNavigate],
     execute: ({ href }) => Navigation.replaceUrl(href).pipe(Effect.as(Message.CompletedNavigate())),
+});
+
+export const SendOn = Command.define("SendOn", {
+    args: { slug: Schema.String },
+    messages: [Message.CompletedNavigate, Message.FailedSendOn],
+    execute: ({ slug }) =>
+        Effect.sync(() => (sendOn(slug) ? Message.CompletedNavigate() : Message.FailedSendOn())),
 });
 
 export const LoadHref = Command.define("LoadHref", {

@@ -2,6 +2,7 @@ import type { Html } from "foldkit/html";
 import { DESIGNS, DESIGN_IDS, DEFAULT_LOOK, lookOf, type Look } from "../shared/designs";
 import { OVERALL, SEVERITY_LABEL, ago, dateTime } from "../domain";
 import { Message, type Model } from "../model";
+import { styleNonce } from "../nonce";
 import type { PublicPage } from "../schemas";
 import { LEGEND_DAYS, legend } from "./dither";
 import { mark, monitorsOf, services, summary } from "./status-blocks";
@@ -15,7 +16,12 @@ const root = (h: H, page: PublicPage, look: Look, children: Html[]): Html =>
             ...Object.entries(look.attributes).map(([name, value]) => h.DataAttribute(name, value)),
             h.Style(look.colors),
         ],
-        [page.customCss === "" ? h.empty : h.style([], [page.customCss]), ...children],
+        [
+            page.customCss === ""
+                ? h.empty
+                : h.style([h.Attribute("nonce", styleNonce())], [page.customCss]),
+            ...children,
+        ],
     );
 
 const image = (h: H, src: string, className: string): Html =>

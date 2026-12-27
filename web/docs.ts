@@ -466,7 +466,7 @@ It never shows ids, addresses, hosts, error text, channels or accounts. Only nam
 
 | Setting | Notes |
 | --- | --- |
-| Logo | An https address. Shown as an image, never as markup |
+| Logo | An https address. Shown as an image, never as markup. See [What a page may load](#what-a-page-may-load) |
 | Footer | Plain text, up to 500 characters |
 | Custom CSS | Up to 10 KB. See below |
 | Theme and its settings | See [Themes](#themes) |
@@ -509,7 +509,26 @@ Custom CSS is applied on the public page only. It is cleaned when saved and agai
 - A \`url()\` of an \`http(s):\` or \`//\` address is emptied, and \`image-set(\` is disabled, so the page cannot load other sites.
 - Backslash escapes are removed, so \`content: "\\201C"\` does not work.
 
-This is a filter, not a full CSS parser. You are trusted with your own page's look, but do not rely on it to confine an untrusted author.
+This is a filter, not a full CSS parser. Behind it, the visitor's browser enforces the list below. Custom CSS can still change or hide everything on the page, so do not take it from someone you do not trust.
+
+### What a page may load
+
+The server sends each status page with a \`Content-Security-Policy\` header. The browser then loads only these, whatever the custom CSS says:
+
+| What | From |
+| --- | --- |
+| Images | This server, \`data:\` addresses, and the hosts of the page's logo and header image, with the hosts they are known to redirect to (below) |
+| Fonts | This server, \`data:\` addresses and Google Fonts |
+| Styles | This server, the page's custom CSS and Google Fonts |
+| Scripts and requests | This server only. No inline scripts |
+
+- **A logo or header image that redirects to another host is not shown**, with these exceptions: \`github.com\` (profile pictures, \`/raw/\` and \`?raw=true\` links, release files, but not pictures from issues and comments), \`Special:FilePath\` on Wikimedia Commons and Wikipedia, and the same name with or without \`www.\`. For any other, save the image and host it yourself. Its final address may work too, but some of those expire.
+- **An image on a host with an underscore in its name, or on an IPv6 address, is not shown**: browsers do not accept those in a policy.
+- **A script that your proxy adds to pages does not run**, such as an analytics snippet.
+- An open page keeps the policy it came with. After a logo or header image moves to another host, or appears by a change of theme, visitors see it when they reload. Think of a screen on the wall.
+- You can still embed the page in a frame on any site.
+
+The editor's preview does not have this header, so look at the public page after you change an image. The header is sent where the built page is served by Wakebird itself, not in the development server.
 
 ### Hide from search engines
 
@@ -1147,7 +1166,13 @@ If you keep your own compose file, see "Your own compose file" in the [Docker gu
 
 ## Behind a proxy
 
-Run Wakebird behind a reverse proxy that adds TLS, and forward the client address in \`x-forwarded-for\`: the limits on sign-in and on status page passwords use it. Without it, all visitors share one limit.`,
+Run Wakebird behind a reverse proxy that adds TLS, and forward the client address in \`x-forwarded-for\`: the limits on sign-in and on status page passwords use it. Without it, all visitors share one limit.
+
+Pass the original \`Host\` header too (nginx: \`proxy_set_header Host $host;\`). The server knows a [custom domain](/docs/status-pages) by it. Without it, visitors of the domain are sent on to \`/status/<slug>\`, where the page gets its \`Content-Security-Policy\`, and the feed at \`/rss\` does not work.
+
+A proxy that hides the original \`Host\` must at least let \`/status/<slug>\` through on the custom domain. If it blocks that address, visitors get the proxy's own error, such as a 403. If it sends that address back to \`/\`, they get a message that the page cannot be shown. Passing \`Host\` avoids both.
+
+When the proxy sends a \`Content-Security-Policy\` of its own, the browser applies both, so a strict one can hide the logo or parts of the page.`,
     },
     {
         slug: "security",

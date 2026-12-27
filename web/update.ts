@@ -18,6 +18,7 @@ import {
     LoadApiKeys,
     LoadDetail,
     LoadHref,
+    SendOn,
     LoadInvite,
     LoadChannels,
     LoadLocations,
@@ -77,6 +78,7 @@ import {
 } from "./forms";
 import { hasSetting, isMonitorType } from "./shared/monitor-types";
 import type { Channel, StatusPage } from "./schemas";
+import type { Url } from "foldkit/url";
 import { AppRoute, needsAccount, placeOf, settingsTab, urlToRoute } from "./route";
 import { ssoError } from "./view/sso";
 import { fillList, searchUpdate } from "./search";
@@ -369,6 +371,17 @@ const DONE: Record<string, string> = {
 const SERVER_PATH =
     /^\/(api|badge|mcp|\.well-known)(\/|$)|^\/status\/[^/]+\/rss$|^\/changelog\.xml$/;
 
+// The policy of a status page came with its document, so a way in or out of one loads a new document.
+const changesPolicy = (model: Model, to: Url): boolean => {
+    const route = urlToRoute(to);
+    return (
+        model.route._tag === "Status" ||
+        route._tag === "Status" ||
+        // The root of a custom domain is its status page. Until the instance is known, any root may be one.
+        (route._tag === "Home" && model.instance?.domainSlug !== null)
+    );
+};
+
 const testing = (model: Model, id: string): Model => ({
     ...model,
     busy: [...model.busy, `test:${id}`],
@@ -432,13 +445,14 @@ export const update = (model: Model, message: Message): Result =>
             return {
                 model,
                 commands: [
-                    SERVER_PATH.test(request.url.pathname)
+                    SERVER_PATH.test(request.url.pathname) || changesPolicy(model, request.url)
                         ? LoadHref({ href })
                         : Navigate({ href }),
                 ],
             };
         },
         CompletedNavigate: () => ({ model }),
+        FailedSendOn: () => ({ model: { ...model, route: AppRoute.Unshown() } }),
         CompletedMountBackdrop: () => ({ model }),
         CompletedMountPreview: () => ({ model }),
         // A late answer for a page the person has left must not replace the one they are on.
@@ -530,20 +544,25 @@ export const update = (model: Model, message: Message): Result =>
                     : []),
             ],
         }),
-        LoadedInstance: ({ instance }) =>
-            instance.domainSlug !== null && model.route._tag === "Home"
-                ? {
-                      model: {
-                          ...model,
-                          instance,
-                          route: AppRoute.Status({ slug: instance.domainSlug }),
-                          publicState: "loading",
-                      },
-                      commands: [LoadPublic({ slug: instance.domainSlug })],
-                  }
-                : model.route._tag === "Setup" && !instance.setupNeeded
-                  ? { model: { ...model, instance }, commands: [Replace({ href: "/signin" })] }
-                  : fillList({ ...model, instance }),
+        LoadedInstance: ({ instance, policy }) => {
+            const { domainSlug: slug } = instance;
+            if (slug !== null && model.route._tag === "Home")
+                return policy
+                    ? {
+                          model: {
+                              ...model,
+                              instance,
+                              route: AppRoute.Status({ slug }),
+                              publicState: "loading",
+                          },
+                          commands: [LoadPublic({ slug })],
+                      }
+                    : // Behind a proxy that hides the domain, the server sends the root without a policy. This address has it.
+                      { model: { ...model, instance }, commands: [SendOn({ slug })] };
+            return model.route._tag === "Setup" && !instance.setupNeeded
+                ? { model: { ...model, instance }, commands: [Replace({ href: "/signin" })] }
+                : fillList({ ...model, instance });
+        },
         CheckedSetupLink: ({ works }) => ({
             model: {
                 ...model,

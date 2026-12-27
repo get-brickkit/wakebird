@@ -1168,7 +1168,7 @@ export const resetPassword = (h: H, model: Model): Html =>
 export const loading = (h: H): Html =>
     h.div([h.Class("site")], [h.main([h.Class("auth"), h.Id("main")], [loader(h, "Loading…")])]);
 
-export const notFound = (h: H, path: string): Html =>
+const message = (h: H, heading: string, text: string, action: Html): Html =>
     h.div(
         [h.Class("site dark")],
         [
@@ -1178,13 +1178,25 @@ export const notFound = (h: H, path: string): Html =>
                 [
                     h.section(
                         [h.Class("card auth-card")],
-                        [
-                            h.h1([], ["Page not found"]),
-                            h.p([h.Class("muted")], [`There is nothing at ${path}.`]),
-                            link(h, "/", "Go home", "btn primary"),
-                        ],
+                        [h.h1([], [heading]), h.p([h.Class("muted")], [text]), action],
                     ),
                 ],
             ),
         ],
+    );
+
+export const notFound = (h: H, path: string): Html =>
+    message(
+        h,
+        "Page not found",
+        `There is nothing at ${path}.`,
+        link(h, "/", "Go home", "btn primary"),
+    );
+
+export const unshown = (h: H): Html =>
+    message(
+        h,
+        "This status page cannot be shown here",
+        "The proxy in front of it hides the address you opened. If the page is yours, let the proxy pass the original Host header.",
+        link(h, "/docs/configuration#behind-a-proxy", 'Read "Behind a proxy"', "btn primary"),
     );
