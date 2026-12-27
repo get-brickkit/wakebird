@@ -4,6 +4,7 @@ import { Effect, Option, Schema } from "effect";
 import { Command, Dom, Navigation } from "foldkit";
 import { contract } from "../_brick/contract";
 import { Message } from "./model";
+import { styleNonce } from "./nonce";
 import { ApiKey, Passkey, type Channel } from "./schemas";
 
 export const api = () => createBrickClient({ baseUrl: location.origin, contract });
@@ -406,7 +407,7 @@ export const LoadWorkspace = Command.define("LoadWorkspace", {
 export const LoadInstance = Command.define("LoadInstance", {
     messages: [Message.LoadedInstance, Message.FailedRequest],
     execute: call(() => api().uptime.instance({ host: location.host })).pipe(
-        Effect.map((instance) => Message.LoadedInstance({ instance })),
+        Effect.map((instance) => Message.LoadedInstance({ instance, policy: styleNonce() !== "" })),
         Effect.catch(failed("instance")),
     ),
 });
@@ -932,6 +933,14 @@ export const Replace = Command.define("Replace", {
     args: { href: Schema.String },
     messages: [Message.CompletedNavigate],
     execute: ({ href }) => Navigation.replaceUrl(href).pipe(Effect.as(Message.CompletedNavigate())),
+});
+
+/** As `LoadHref`, but "back" does not lead to the page that sent the visitor on. */
+export const ReplaceDocument = Command.define("ReplaceDocument", {
+    args: { href: Schema.String },
+    messages: [Message.CompletedNavigate],
+    execute: ({ href }) =>
+        Effect.sync(() => location.replace(href)).pipe(Effect.as(Message.CompletedNavigate())),
 });
 
 export const LoadHref = Command.define("LoadHref", {

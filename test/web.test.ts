@@ -208,6 +208,7 @@ describe("custom domains", () => {
                     passwordSignIn: true,
                     providers: [],
                 },
+                policy: true,
             }),
         );
         expect(out.model.route).toMatchObject({ _tag: "Status", slug: "acme" });
@@ -2309,7 +2310,7 @@ describe("first account setup", () => {
     it("leaves /setup for sign-in once there is an account", () => {
         const result = update(
             { ...emptyModel(AppRoute.Setup(), 0), session: SESSION.SignedOut },
-            Message.LoadedInstance({ instance: server(false) }),
+            Message.LoadedInstance({ instance: server(false), policy: false }),
         );
         expect(names(result)).toEqual(["Replace"]);
     });

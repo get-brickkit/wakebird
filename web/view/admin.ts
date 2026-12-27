@@ -590,7 +590,7 @@ const pageForm = (h: H, model: Model, page: StatusPage): Html => {
                         settingsRow(
                             h,
                             "Logo",
-                            "The image's own https address, shown in the header. A redirect to another host shows nothing.",
+                            "An https address, shown in the header. Few redirects to another host work, so look at the public page.",
                             rowInput(h, model, key("logo"), page.logoUrl, "Logo address", [
                                 h.Placeholder("https://example.com/logo.png"),
                             ]),

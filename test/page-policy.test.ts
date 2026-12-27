@@ -7,10 +7,11 @@ import { Option } from "effect";
 import { Html } from "foldkit";
 import { pagePolicy } from "../src/page-policy";
 import { statusPages } from "../src/schema";
-import { AppRoute, SESSION, emptyModel, update, view, type ModelType } from "../web/app";
+import { AppRoute, Message, SESSION, emptyModel, update, view, type ModelType } from "../web/app";
 import { ditherSheet } from "../web/dither";
 import type { PublicPage } from "../web/schemas";
 import { DEFAULT_LOOK, DESIGN_IDS } from "../web/shared/designs";
+import { textField } from "../web/view/ui";
 import { describeDatabase } from "./db";
 import { expectStatus, open, type Account } from "./helpers";
 
@@ -146,7 +147,9 @@ describe("the policy of a status page", () => {
             "'self'",
             "data:",
             "https://logos.test",
+            "https://www.logos.test",
             "https://covers.test:8443",
+            "https://www.covers.test:8443",
         ]);
         expect(allows(policy, "img-src", LOGO)).toBe(true);
         for (const directive of ["img-src", "font-src", "style-src", "connect-src", "script-src"])
@@ -156,6 +159,7 @@ describe("the policy of a status page", () => {
             "'self'",
             "data:",
             "https://logos.test",
+            "https://www.logos.test",
         ]);
         expect(imagesIn(pagePolicy("n", null))).toEqual(["'self'", "data:"]);
     });
@@ -168,6 +172,8 @@ describe("the policy of a status page", () => {
             "https://a.test,b/a.png",
             "https://",
             "http://a.test/a.png",
+            "https://my_logos.test/a.png",
+            "https://[2001:db8::1]/a.png",
             "data:image/png,x",
             "",
         ])
@@ -179,7 +185,36 @@ describe("the policy of a status page", () => {
             "'self'",
             "data:",
             "https://logos.test",
+            "https://www.logos.test",
         ]);
+    });
+
+    it("names where a logo is known to redirect to, and nothing for its neighbours", () => {
+        const further = (logoUrl: string) =>
+            imagesIn(pagePolicy("n", { ...images, design: "signal", logoUrl }))!.slice(2);
+        const github = ["avatars", "raw", "release-assets"].map(
+            (name) => `https://${name}.githubusercontent.com`,
+        );
+        expect(further("https://github.com/acme.png")).toEqual([
+            "https://github.com",
+            "https://www.github.com",
+            ...github,
+        ]);
+        expect(further("https://www.github.com/acme.png")).toEqual([
+            "https://www.github.com",
+            "https://github.com",
+            ...github,
+        ]);
+        for (const host of ["commons.wikimedia.org", "de.wikipedia.org"])
+            expect(further(`https://${host}/wiki/Special:FilePath/A.jpg`)).toContain(
+                "https://upload.wikimedia.org",
+            );
+        for (const host of ["github.com.evil.test", "notgithub.com", "gist.github.com"])
+            expect(further(`https://${host}/a.png`)).toHaveLength(2);
+        // An address or a bare name has no twin.
+        expect(further("https://192.0.2.1/a.png")).toEqual(["https://192.0.2.1"]);
+        expect(further("https://intranet/a.png")).toEqual(["https://intranet"]);
+        expect(further("https://www.test/a.png")).not.toContain("https://test");
     });
 
     it("lets custom CSS carry an image or a font, or name one on this server", () => {
@@ -327,6 +362,55 @@ describeDatabase("the header", () => {
                 ).toEqual([]);
             expect(refused(policy, inCss(ditherSheet()))).toEqual([]);
         }
+    });
+});
+
+describe("the text that a visitor types", () => {
+    it("is in the field and not in the markup", () => {
+        const inputs = (node: any): any[] =>
+            node
+                ? [
+                      ...(node.sel === "input" ? [node] : []),
+                      ...(node.children ?? []).flatMap(inputs),
+                  ]
+                : [];
+        const field = (type: string) =>
+            inputs(
+                textField(
+                    Html.inertHtml as never,
+                    { ...emptyModel(AppRoute.Home(), 0), fields: { a: "typed" } },
+                    { key: "a", label: "A", type },
+                ),
+            )[0];
+        for (const type of ["password", "email"]) {
+            expect(field(type).data.props.value).toBe("typed");
+            // The hook that `h.Value` adds is what copies the text into the attribute.
+            expect(field(type).data.hook?.postpatch).toBeUndefined();
+        }
+        expect(field("text").data.hook.postpatch).toBeFunction();
+    });
+});
+
+describe("a custom domain that the server did not see", () => {
+    const instance = {
+        edition: "cloud",
+        signUpOpen: true,
+        setupNeeded: false,
+        appUrl: "https://app.test",
+        domainSlug: "acme",
+        passwordSignIn: true,
+        providers: [],
+    } as const;
+    const loaded = (policy: boolean) =>
+        update(emptyModel(AppRoute.Home(), 0), Message.LoadedInstance({ instance, policy }));
+
+    it("goes to the address that has the policy, and draws no page before", () => {
+        const { model, commands } = loaded(false);
+        expect(model.route._tag).toBe("Home");
+        expect(commands).toMatchObject([
+            { name: "ReplaceDocument", args: { href: "/status/acme" } },
+        ]);
+        expect(loaded(true).model.route).toMatchObject({ _tag: "Status", slug: "acme" });
     });
 });
 

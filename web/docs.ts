@@ -451,7 +451,7 @@ It never shows ids, addresses, hosts, error text, channels or accounts. Only nam
 
 | Setting | Notes |
 | --- | --- |
-| Logo | The https address of the image itself. Shown as an image, never as markup. See [What a page may load](#what-a-page-may-load) |
+| Logo | An https address. Shown as an image, never as markup. See [What a page may load](#what-a-page-may-load) |
 | Footer | Plain text, up to 500 characters |
 | Custom CSS | Up to 10 KB. See below |
 | Theme and its settings | See [Themes](#themes) |
@@ -479,9 +479,7 @@ A page is on Signal until you choose another. On top of a theme you can set:
 | Corners | Theme default, square, soft or round |
 | Width | Theme default, narrow or wide |
 | Daily history | Theme default, show or hide |
-| Header image | The https address of the image itself. Only for ${DESIGN_IDS.filter(
-            (id) => DESIGNS[id].image,
-        )
+| Header image | An https address. Only for ${DESIGN_IDS.filter((id) => DESIGNS[id].image)
             .map((id) => DESIGNS[id].name)
             .join(" and ")} |
 
@@ -504,14 +502,15 @@ The server sends each status page with a \`Content-Security-Policy\` header. The
 
 | What | From |
 | --- | --- |
-| Images | This server, \`data:\` addresses, and the hosts of the page's logo and header image |
+| Images | This server, \`data:\` addresses, and the hosts of the page's logo and header image, with the hosts they are known to redirect to (below) |
 | Fonts | This server, \`data:\` addresses and Google Fonts |
 | Styles | This server, the page's custom CSS and Google Fonts |
 | Scripts and requests | This server only. No inline scripts |
 
-- **A logo that redirects to another host is not shown.** Use the address it ends at. For example, \`https://github.com/acme.png\` redirects to \`https://avatars.githubusercontent.com/...\`.
+- **A logo or header image that redirects to another host is not shown**, with these exceptions: \`github.com\` (profile pictures, \`/raw/\` and \`?raw=true\` links, release files), \`Special:FilePath\` on Wikimedia Commons and Wikipedia, and the same name with or without \`www.\`. For any other, save the image and host it yourself. Its final address may work too, but some of those expire.
+- **An image on a host with an underscore in its name, or on an IPv6 address, is not shown**: browsers do not accept those in a policy.
 - **A script that your proxy adds to pages does not run**, such as an analytics snippet.
-- After you move the logo to another host, visitors who have the page open see it when they reload.
+- An open page keeps the policy it came with. After a logo or header image moves to another host, or appears by a change of theme, visitors see it when they reload. Think of a screen on the wall.
 - You can still embed the page in a frame on any site.
 
 The editor's preview does not have this header, so look at the public page after you change an image. The header is sent where the built page is served by Wakebird itself, not in the development server.
@@ -1141,7 +1140,11 @@ If you keep your own compose file, see "Your own compose file" in the [Docker gu
 
 ## Behind a proxy
 
-Run Wakebird behind a reverse proxy that adds TLS, and forward the client address in \`x-forwarded-for\`: the limits on sign-in and on status page passwords use it. Without it, all visitors share one limit.`,
+Run Wakebird behind a reverse proxy that adds TLS, and forward the client address in \`x-forwarded-for\`: the limits on sign-in and on status page passwords use it. Without it, all visitors share one limit.
+
+Pass the original \`Host\` header too (nginx: \`proxy_set_header Host $host;\`). The server knows a [custom domain](/docs/status-pages) by it. Without it, visitors of the domain are sent on to \`/status/<slug>\`, where the page gets its \`Content-Security-Policy\`, and the feed at \`/rss\` does not work.
+
+When the proxy sends a \`Content-Security-Policy\` of its own, the browser applies both, so a strict one can hide the logo or parts of the page.`,
     },
     {
         slug: "security",

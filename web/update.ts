@@ -18,6 +18,7 @@ import {
     LoadApiKeys,
     LoadDetail,
     LoadHref,
+    ReplaceDocument,
     LoadInvite,
     LoadChannels,
     LoadLocations,
@@ -78,7 +79,7 @@ import {
 import { hasSetting, isMonitorType } from "./shared/monitor-types";
 import type { Channel, StatusPage } from "./schemas";
 import type { Url } from "foldkit/url";
-import { AppRoute, needsAccount, placeOf, settingsTab, urlToRoute } from "./route";
+import { AppRoute, needsAccount, placeOf, settingsTab, statusRouter, urlToRoute } from "./route";
 import { ssoError } from "./view/sso";
 import { fillList, searchUpdate } from "./search";
 import { emptySearch } from "./search-model";
@@ -542,20 +543,25 @@ export const update = (model: Model, message: Message): Result =>
                     : []),
             ],
         }),
-        LoadedInstance: ({ instance }) =>
-            instance.domainSlug !== null && model.route._tag === "Home"
-                ? {
-                      model: {
-                          ...model,
-                          instance,
-                          route: AppRoute.Status({ slug: instance.domainSlug }),
-                          publicState: "loading",
-                      },
-                      commands: [LoadPublic({ slug: instance.domainSlug })],
-                  }
-                : model.route._tag === "Setup" && !instance.setupNeeded
-                  ? { model: { ...model, instance }, commands: [Replace({ href: "/signin" })] }
-                  : fillList({ ...model, instance }),
+        LoadedInstance: ({ instance, policy }) => {
+            const { domainSlug: slug } = instance;
+            if (slug !== null && model.route._tag === "Home")
+                return policy
+                    ? {
+                          model: {
+                              ...model,
+                              instance,
+                              route: AppRoute.Status({ slug }),
+                              publicState: "loading",
+                          },
+                          commands: [LoadPublic({ slug })],
+                      }
+                    : // Behind a proxy that hides the domain, the server sends the root without a policy. This address has it.
+                      { model, commands: [ReplaceDocument({ href: statusRouter({ slug }) })] };
+            return model.route._tag === "Setup" && !instance.setupNeeded
+                ? { model: { ...model, instance }, commands: [Replace({ href: "/signin" })] }
+                : fillList({ ...model, instance });
+        },
         CheckedSetupLink: ({ works }) => ({
             model: {
                 ...model,
