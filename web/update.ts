@@ -376,7 +376,8 @@ const changesPolicy = (model: Model, to: Url): boolean => {
     return (
         model.route._tag === "Status" ||
         route._tag === "Status" ||
-        (route._tag === "Home" && (model.instance?.domainSlug ?? null) !== null)
+        // The root of a custom domain is its status page. Until the instance is known, any root may be one.
+        (route._tag === "Home" && model.instance?.domainSlug !== null)
     );
 };
 

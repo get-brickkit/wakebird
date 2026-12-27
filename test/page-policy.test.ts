@@ -347,9 +347,12 @@ describe("a link between a status page and the rest of the app", () => {
     it("loads a new document, because the policy comes with it", () => {
         expect(click(at(AppRoute.StatusPages()), "/status/acme")).toBe("LoadHref");
         expect(click(at(AppRoute.Status({ slug: "acme" })), "/")).toBe("LoadHref");
-        expect(click(at(AppRoute.StatusPages()), "/")).toBe("Navigate");
-        const own = { ...at(AppRoute.Docs()), instance: { domainSlug: "acme" } } as ModelType;
-        expect(click(own, "/")).toBe("LoadHref");
-        expect(click(own, "/docs/mcp")).toBe("Navigate");
+        const on = (domainSlug: string | null) =>
+            ({ ...at(AppRoute.Docs()), instance: { domainSlug } }) as ModelType;
+        expect(click(on(null), "/")).toBe("Navigate");
+        expect(click(on("acme"), "/")).toBe("LoadHref");
+        expect(click(on("acme"), "/docs/mcp")).toBe("Navigate");
+        // Not known yet: it could be the root of a custom domain.
+        expect(click(at(AppRoute.Docs()), "/")).toBe("LoadHref");
     });
 });
