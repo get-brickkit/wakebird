@@ -81,8 +81,8 @@ password and email fields of a status page also keep their value out of the page
 ### 🧱 New bricks, same house
 
 Wakebird now runs on [Brick 0.20.0](https://github.com/get-brickkit/brick/releases/tag/v0.20.0). You notice one thing:
-when your mail server refuses a mail to a subscriber of a status page, Wakebird now tries for 1 to 1.5 hours before it
-gives up. Before, it was about an hour. Alerts to your own channels keep their times.
+when your mail server is down, or cannot take a mail to a subscriber of a status page for now, Wakebird tries for 1 to
+1.5 hours before it gives up. Before, it was about an hour. Alerts to your own channels keep their times.
 
 The download is about 3 MB larger than 0.2.3. We know which lines did it, and not yet why
 ([#159](https://github.com/get-brickkit/wakebird/issues/159)).
