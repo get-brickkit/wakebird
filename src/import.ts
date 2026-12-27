@@ -15,6 +15,7 @@ import { parseGatusConfig } from "./import-gatus";
 import { isSqlite, parseKumaBackup, parseKumaDb } from "./import-kuma";
 import {
     ImportError,
+    labelOf,
     previewOf,
     type ImportReport,
     type ImportSource,
@@ -92,7 +93,7 @@ export function createApplier({ db, baseURL }: { db: any; baseURL: string }) {
         const fail = (kind: string, name: string, cause: unknown) =>
             report.errors.push({ kind, name, error: message(cause) });
 
-        const there = await existingMonitors(db, orgId, plan);
+        const { same: there } = await existingMonitors(db, orgId, plan);
         const channelIds = new Map<string, string>();
         for (const c of plan.channels) {
             try {
@@ -122,17 +123,20 @@ export function createApplier({ db, baseURL }: { db: any; baseURL: string }) {
         const monitorIds = new Map<string, string>();
         const fresh = new Set<string>();
         for (const m of plan.monitors) {
-            const name = m.spec.name ?? "Monitor";
+            const name = labelOf(m.spec);
             try {
                 const fields: Record<string, unknown> = monitorInput(m);
                 const existing = there.get(m.ref);
                 const type = (fields.type ?? "http") as MonitorType;
                 if (existing) {
-                    monitorIds.set(m.ref, existing.id);
+                    monitorIds.set(m.ref, existing.row.id);
                     report.skipped.push({
                         kind: "monitor",
                         name,
-                        reason: "a monitor for the same target is already there",
+                        reason:
+                            existing.differs.length === 0
+                                ? "a monitor for the same target is already there"
+                                : `${labelOf(existing.row)} is already there with other settings (${existing.differs.join(", ")}), and was not changed`,
                     });
                     continue;
                 }

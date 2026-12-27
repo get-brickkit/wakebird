@@ -121,6 +121,13 @@ describe("cert", () => {
         w.certDays = -2;
         expect(await run(cert, w)).toMatchObject({ ok: false, error: "certificate has expired" });
     });
+    it("with a threshold of 0 is up on the last day, and down once expired", async () => {
+        const w = world();
+        w.certDays = 0;
+        expect((await run({ ...cert, certWarnDays: 0 }, w)).ok).toBe(true);
+        w.certDays = -1;
+        expect((await run({ ...cert, certWarnDays: 0 }, w)).ok).toBe(false);
+    });
     it("is down when the handshake fails", async () => {
         const w = world();
         w.down.add("site.test");

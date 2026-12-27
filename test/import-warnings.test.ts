@@ -245,7 +245,7 @@ const EXPECTED = {
         "Webhooks get Wakebird's own JSON, not Uptime Kuma's. Change what receives them, or set a body template: Hook",
         "The extra headers could not be read and were left out: Hook",
         "Wakebird resolves the PagerDuty incident when the monitor recovers: Pager",
-        "The sign-in was not copied, so these monitors may report a refused request as down: mtls (a client certificate (mTLS))",
+        "The sign-in was not copied, so these monitors may report a refused request as down: Inner/mtls (a client certificate (mTLS))",
         "These monitors used a proxy. Wakebird connects to them directly: proxied",
         "Uptime Kuma added a random value to the address to get past caches. Wakebird does not: cache",
         "The limit on redirects was not copied. Wakebird follows up to 5: redirects",

@@ -216,7 +216,7 @@ export function monitorPayload(
         data.dnsServer = f("dnsServer");
     }
     if (hasSetting(chosen, "certWarn")) {
-        const days = int(f("certWarn") || "14", "Warn under (days)", 1, 365);
+        const days = int(f("certWarn") || "14", "Warn under (days)", 0, 365);
         if (!days.ok) return days;
         data.certWarnDays = days.value;
     }

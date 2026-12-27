@@ -412,7 +412,7 @@ endpoints:
 });
 
 describeDatabase("a second import", () => {
-    it("keeps a window off a new page when two entries of the file become one monitor", async () => {
+    it("gives a window to the second monitor of one target only, so that it stays off the page of the first", async () => {
         const x = await open({ maxConnections: 1 });
         const ann = await x.signUp();
         const preview = async (tables: Record<string, Row[]>) => {
@@ -440,8 +440,10 @@ describeDatabase("a second import", () => {
             maintenance: [{ ...WINDOW, id: 1 }],
             monitor_maintenance: [{ id: 1, maintenance_id: 1, monitor_id: 2 }],
         });
-        expect(again.windows).toEqual([]);
-        expect(again.skipped).toMatchObject([{ kind: "window", name: "Firewall change" }]);
+        expect(again.skipped).toEqual([]);
+        await ann.call("/api/uptime/import-apply", { token: again.token });
+        const second = (await x.rows(monitors)).find((m: any) => m.name === "Site 2");
+        expect((await x.rows(maintenance))[0].monitorIds).toEqual([second.id]);
     });
 
     it("says before it runs what is there, what is new and what is made again, and publishes no window", async () => {

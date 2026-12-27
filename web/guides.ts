@@ -148,7 +148,11 @@ export const GUIDES: readonly Guide[] = [
             ["icmp://", "Ping monitor", "yes"],
             ["dns: query-name and query-type", "DNS monitor, with the resolver", "yes"],
             ["ws:// and wss://", "WebSocket monitor", "yes"],
-            ["tls://", "Certificate monitor", "yes"],
+            [
+                "tls://",
+                "Certificate monitor, down once expired unless a condition asks for more days",
+                "yes",
+            ],
             ["external-endpoints", "Push monitors, with new push URLs", "yes"],
             ["[STATUS] == 200, any(...), < 300", "Accepted status codes", "yes"],
             ["[RESPONSE_TIME] < 300", "Down when slower than", "yes"],
@@ -209,7 +213,7 @@ export const GUIDES: readonly Guide[] = [
         leaves: [
             "Endpoints with a scheme Wakebird cannot check are listed as left out.",
             "Client settings such as OAuth2, a proxy or an SSH tunnel: the preview names the endpoints. Alert overrides for a group: it names the provider and the groups.",
-            'Conditions with no equivalent are dropped with a warning. An exact body match becomes "contains".',
+            'Conditions with no equivalent are dropped with a warning. An exact body match or DNS value becomes "contains", with a warning: 1.1.1.10 then passes for 1.1.1.1.',
             "Gatus stores no history that can be read from the config, so charts start empty.",
             "Checks run at most every 20 seconds, so a 10 second interval is slowed to that.",
         ],

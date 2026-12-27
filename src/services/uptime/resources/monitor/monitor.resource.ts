@@ -433,7 +433,7 @@ export const monitor = Brick.crud(uptime, {
             create: true,
             update: true,
             schema: Schema.Int.check(
-                Schema.isGreaterThanOrEqualTo(1),
+                Schema.isGreaterThanOrEqualTo(0),
                 Schema.isLessThanOrEqualTo(365),
             ),
         },
