@@ -7,6 +7,7 @@ import { ApiError } from "./api";
 import {
     counted,
     isObject,
+    labelOf,
     SWITCHED_OFF,
     type Plan,
     type PlanMonitor,
@@ -136,7 +137,6 @@ async function problemOf(net: Net, m: PlanMonitor): Promise<string | null> {
     }
 }
 
-const ENDED = "it has ended";
 const NO_MONITORS = "none of its monitors can be imported";
 
 type Shown = { title: string; ids: ReadonlySet<string>; showed: (w: PlanWindow) => boolean };
@@ -169,8 +169,7 @@ const showedOn = (p: PlanPage) => (w: PlanWindow) =>
     p.ref !== undefined && (w.shownOn ?? []).includes(p.ref);
 
 /** A window that did nothing for the monitors of the plan before either. */
-const isMissed = (reason: string) =>
-    reason !== NO_MONITORS && !reason.startsWith(SWITCHED_OFF) && !reason.startsWith(ENDED);
+const isMissed = (reason: string) => reason !== NO_MONITORS && !reason.startsWith(SWITCHED_OFF);
 
 const silentNote = (list: readonly PlanMonitor[], channels: Plan["channels"]) => {
     const refs = new Set(channels.map((c) => c.ref));
@@ -179,7 +178,7 @@ const silentNote = (list: readonly PlanMonitor[], channels: Plan["channels"]) =>
     );
     return silent.length === 0
         ? null
-        : `None of their notification channels can be imported, so these monitors alert nobody until you add one: ${counted(silent.map((m) => m.spec.name ?? "Monitor"))}`;
+        : `None of their notification channels can be imported, so these monitors alert nobody until you add one: ${counted(silent.map((m) => labelOf(m.spec)))}`;
 };
 
 /** Moves everything that creating would refuse, or would make public, to what is left out. */
@@ -207,7 +206,7 @@ export async function checkPlan(plan: Plan, realNet: Net): Promise<Plan> {
     }
     const checked: PlanMonitor[] = [];
     for (const m of plan.monitors)
-        checked.push(...keep("monitor", m.spec.name ?? "Monitor", await problemOf(net, m), m));
+        checked.push(...keep("monitor", labelOf(m.spec), await problemOf(net, m), m));
 
     const known = new Set(checked.map((m) => m.ref));
     const inPlan = (refs: readonly string[]) => refs.filter((ref) => known.has(ref));
@@ -262,7 +261,7 @@ export async function existingMonitors(
     db: any,
     orgId: string,
     plan: Plan,
-): Promise<Matches<MonitorRow>> {
+): Promise<Matches<MonitorRow> & { isFirst: boolean }> {
     const rows: MonitorRow[] = await db
         .select()
         .from(monitors)
@@ -274,26 +273,38 @@ export async function existingMonitors(
             ({ fields }) =>
                 MONITOR_KINDS[(fields.type ?? "http") as MonitorType].address !== "secret",
         );
-    return matchMonitors(rows, wanted);
+    return { ...matchMonitors(rows, wanted), isFirst: rows.length === 0 };
 }
 
 /** What the matching could not be sure of, by name. Only the names of settings are told: a value may be a secret. */
 const doubts = (plan: Plan, { same, similar }: Matches<MonitorRow>): string[] => {
-    const named = plan.monitors.map((m) => ({ ref: m.ref, name: m.spec.name ?? "Monitor" }));
-    const changed = named.flatMap(({ ref, name }) => {
+    const titles = new Map<string, string[]>();
+    for (const w of plan.maintenance)
+        for (const ref of w.monitorRefs) {
+            const list = titles.get(ref);
+            if (list) list.push(w.title);
+            else titles.set(ref, [w.title]);
+        }
+    const windowsOf = (ref: string) => {
+        const list = titles.get(ref);
+        if (!list) return "";
+        const more = list.length > 5 ? ` and ${list.length - 5} more` : "";
+        return `; maintenance: ${list.slice(0, 5).join(", ")}${more}`;
+    };
+    const changed = plan.monitors.flatMap(({ ref, spec }) => {
         const found = same.get(ref);
         if (!found?.differs.length) return [];
-        const other = found.row.name === name ? "" : `${found.row.name}: `;
-        return [`${name} (${other}${found.differs.join(", ")})`];
+        return [`${labelOf(spec)} (${found.differs.join(", ")}${windowsOf(ref)})`];
     });
-    const alike = named.flatMap(({ ref, name }) => {
+    const hasWindow = [...same].some(([ref, { differs }]) => differs.length > 0 && titles.has(ref));
+    const alike = plan.monitors.flatMap(({ ref, spec }) => {
         const row = similar.get(ref);
-        return row ? [`${name} (like ${row.name})`] : [];
+        return row ? [`${labelOf(spec)} (like ${labelOf(row)})`] : [];
     });
     return [
         ...(changed.length > 0
             ? [
-                  `Already there with other settings, so these are not created and nothing about them is changed. Compare them with your file, and add a monitor by hand if yours is another one: ${counted(changed)}`,
+                  `Already there with other settings, so these are not created and their settings are not changed. ${hasWindow ? "A maintenance window named here holds back the alerts of the one that is there. " : ""}Compare them with your file, and add a monitor by hand if yours is another one: ${counted(changed)}`,
               ]
             : []),
         ...(alike.length > 0
@@ -314,9 +325,9 @@ export async function comparePlan(db: any, orgId: string, plan: Plan): Promise<P
     const skipped = [...plan.skipped];
     const notes: string[] = [];
     let { statusPages: pages, maintenance: windows, warnings } = plan;
-    if (existing.size > 0) {
+    if (!matches.isFirst) {
         const now = Date.now();
-        const nameOf = new Map(plan.monitors.map((m) => [m.ref, m.spec.name ?? "Monitor"]));
+        const specOf = new Map(plan.monitors.map((m) => [m.ref, m.spec]));
         const idOf = (ref: string) => existing.get(ref)?.row.id ?? ref;
         const running: (typeof maintenance.$inferSelect)[] = (
             await db.select().from(maintenance).where(eq(maintenance.orgId, orgId))
@@ -335,20 +346,17 @@ export async function comparePlan(db: any, orgId: string, plan: Plan): Promise<P
             const isFit = (ref: string) => {
                 const found = existing.get(ref);
                 if (!found) return true;
-                const { row, differs } = found;
-                const name = nameOf.get(ref)!;
-                const isOther = row.name !== name.slice(0, 100);
+                const { row } = found;
+                const spec = specOf.get(ref)!;
+                const isOther = row.name !== (spec.name ?? "Monitor").slice(0, 100);
                 const titles = [...(windowsOf.get(row.id) ?? [])];
-                const isMoved = differs.includes("address");
-                if (!isOther && !isMoved && titles.every((title) => known?.has(title))) return true;
+                if (!isOther && titles.every((title) => known?.has(title))) return true;
                 skipped.push({
                     kind: "line",
-                    name: `${name} (${p.title})`,
+                    name: `${labelOf(spec)} (${p.title})`,
                     reason: isOther
                         ? "visitors would see the name of another monitor, which is already there"
-                        : isMoved
-                          ? "visitors would see the monitor that is already there, and it has another address"
-                          : "visitors would see maintenance of the monitor that is already there",
+                        : "visitors would see maintenance of the monitor that is already there",
                 });
                 return false;
             };
@@ -387,24 +395,6 @@ export async function comparePlan(db: any, orgId: string, plan: Plan): Promise<P
                 };
             }),
         ]);
-        // A window holds back alerts, so it is not put on a monitor that may be another one.
-        const isMoved = (ref: string) => existing.get(ref)?.differs.includes("address") ?? false;
-        const unlinked = windows.flatMap((w) =>
-            w.monitorRefs.filter(isMoved).map((ref) => `${nameOf.get(ref)} (${w.title})`),
-        );
-        windows = windows.flatMap((w) => {
-            const monitorRefs = w.monitorRefs.filter((ref) => !isMoved(ref));
-            if (monitorRefs.length > 0) return [{ ...w, monitorRefs }];
-            const hasEnded =
-                currentOrNext(windowInput(w, w.monitorRefs) as unknown as Window, now) === null;
-            const idle = !w.active ? SWITCHED_OFF : hasEnded ? ENDED : null;
-            skipped.push({
-                kind: "window",
-                name: w.title,
-                reason: `${idle ? `${idle}, and ` : ""}its monitors are already there with another address`,
-            });
-            return [];
-        });
         windows = windows.filter((w) => {
             const reason = exposure(w, w.monitorRefs.map(idOf));
             if (reason) skipped.push({ kind: "window", name: w.title, reason });
@@ -412,24 +402,23 @@ export async function comparePlan(db: any, orgId: string, plan: Plan): Promise<P
         });
 
         const fresh = plan.monitors.filter((m) => !existing.has(m.ref));
-        const names = counted(fresh.map((m) => m.spec.name ?? "Monitor")) || "none";
+        const names = counted(fresh.map((m) => labelOf(m.spec))) || "none";
+        const count = [...existing.values()].filter((found) => !found.differs.length).length;
         const kept =
-            existing.size === 1
-                ? "1 of these monitors is already there and is kept."
-                : `${existing.size} of these monitors are already there and are kept.`;
+            count === 0
+                ? "None of these monitors is already there with the same settings."
+                : count === 1
+                  ? "1 of these monitors is already there and is kept."
+                  : `${count} of these monitors are already there and are kept.`;
         notes.push(
             `${kept} New: ${names}. Push monitors, status pages and maintenance windows are always created again, so delete the copies you do not need.`,
         );
-        if (unlinked.length > 0)
-            notes.push(
-                `Already there with another address, so these were not added to their maintenance window: ${counted(unlinked)}`,
-            );
         // A monitor that is kept has its own channels.
         const before = silentNote(plan.monitors, plan.channels);
         const after = silentNote(fresh, plan.channels);
         warnings = warnings.flatMap((w) => (w === before ? (after ?? []) : [w]));
     }
-    notes.push(...doubts(plan, matches));
+    notes.push(...doubts({ ...plan, maintenance: windows }, matches));
     const missed = skipped.filter((s) => s.kind === "window" && isMissed(s.reason));
     if (missed.length > 0) notes.push(`${ALERTS_DURING}: ${counted(missed.map((s) => s.name))}`);
     return {

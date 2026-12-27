@@ -52,50 +52,63 @@ const valueOf = (fields: Fields, name: keyof MonitorRow) => {
         ? (value as { name: string; value: string }[]).map((h) => [h.name, h.value])
         : value;
 };
+/** Any other path is another address, also with one more slash or a capital. */
+const addressOf = (url: unknown) => {
+    const text = String(url ?? "").trim();
+    return URL.canParse(text) ? new URL(text).href : text;
+};
 const targetOf = (fields: Fields) => [
     typeOf(fields),
-    fields.url ?? "",
-    fields.host ?? "",
+    addressOf(fields.url),
+    String(fields.host ?? "")
+        .trim()
+        .toLowerCase(),
     fields.port ?? 0,
 ];
+const wordsOf = (value: unknown) =>
+    String(value ?? "")
+        .trim()
+        .replace(/\s+/g, " ")
+        .toLowerCase();
+const nameOf = (fields: Fields) => wordsOf(fields.name);
+const groupOf = (fields: Fields) => wordsOf(fields.group);
 const checkOf = (fields: Fields) => [
     ...targetOf(fields),
     ...comparedOf[typeOf(fields)].map(([name]) => valueOf(fields, name)),
 ];
-/** The kind of question: another record type, or a keyword where there was none, is hardly the work of a small edit. */
+/** What is asked, and not what the answer should be. Another question is another monitor, whatever its name is. */
+const QUESTION: readonly (keyof MonitorRow)[] = ["dnsType", "dnsServer", "method", "body"];
 const questionOf = (fields: Fields) => [
     ...targetOf(fields),
-    ...comparedOf[typeOf(fields)].flatMap(([name]) =>
-        ["dnsType", "method", "keywordMode", "invert"].includes(name)
-            ? [valueOf(fields, name)]
-            : name === "jsonPath"
-              ? [Boolean(fields.jsonPath)]
-              : [],
+    ...comparedOf[typeOf(fields)]
+        .filter(([name]) => QUESTION.includes(name))
+        .map(([name]) => valueOf(fields, name)),
+];
+
+type Sign = (fields: Fields) => unknown[];
+/** From the surest sign to the weakest. Only the last leaves a doubt, which `differs` puts into words. */
+const SAME: Sign[] = [
+    (f) => [nameOf(f), groupOf(f), ...checkOf(f)],
+    (f) => [nameOf(f), ...checkOf(f)],
+    checkOf,
+    // A person changed what answer it expects.
+    (f) => [nameOf(f), groupOf(f), ...questionOf(f)],
+];
+/** Not enough to leave a monitor out: a copy that is named does less harm than a monitor that is missing. */
+const SIMILAR: Sign[] = [
+    (f) => [nameOf(f), ...targetOf(f)],
+    targetOf,
+    (f) => [nameOf(f), groupOf(f), typeOf(f)],
+    (f) => [nameOf(f), typeOf(f)],
+];
+
+const differences = (a: Fields, b: Fields): string[] => [
+    ...new Set(
+        comparedOf[typeOf(a)].flatMap(([name, label]) =>
+            JSON.stringify(valueOf(a, name)) === JSON.stringify(valueOf(b, name)) ? [] : [label],
+        ),
     ),
 ];
-const hostOf = (fields: Fields) => {
-    const url = String(fields.url ?? "");
-    return fields.host || (URL.canParse(url) ? new URL(url).hostname : url);
-};
-
-/** From the surest sign to the weakest. All but the first two leave a doubt, which `differs` puts into words. */
-const SIGNS: ((fields: Fields) => unknown[])[] = [
-    (f) => [f.name, ...checkOf(f)],
-    checkOf,
-    (f) => [f.name, ...questionOf(f)],
-    (f) => [f.name, ...targetOf(f)],
-    questionOf,
-    // Its address was edited.
-    (f) => [f.name, typeOf(f), hostOf(f)],
-];
-
-const differences = (a: Fields, b: Fields): string[] => {
-    const isSame = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
-    const changed = comparedOf[typeOf(a)].flatMap(([name, label]) =>
-        isSame(valueOf(a, name), valueOf(b, name)) ? [] : [label],
-    );
-    return [...new Set([...(isSame(targetOf(a), targetOf(b)) ? [] : ["address"]), ...changed])];
-};
 
 export type Same<Row> = { row: Row; differs: string[] };
 export type Matches<Row> = {
@@ -113,7 +126,7 @@ export function matchMonitors<Row extends Fields>(
     const same = new Map<string, Same<Row>>();
     let free = [...rows];
     let open = [...wanted];
-    for (const sign of SIGNS) {
+    for (const sign of SAME) {
         const keyOf = (fields: Fields) => JSON.stringify(sign(fields));
         // The first one is taken first.
         const byKey = Map.groupBy(free.toReversed(), keyOf);
@@ -128,7 +141,7 @@ export function matchMonitors<Row extends Fields>(
         free = free.filter((row) => !taken.has(row));
     }
     const similar = new Map<string, Row>();
-    for (const sign of [targetOf, (f: Fields) => [f.name, typeOf(f)]]) {
+    for (const sign of SIMILAR) {
         const byKey = new Map(free.map((row) => [JSON.stringify(sign(row)), row]));
         for (const { ref, fields } of open) {
             const row = byKey.get(JSON.stringify(sign(fields)));
@@ -138,8 +151,9 @@ export function matchMonitors<Row extends Fields>(
     return { same, similar };
 }
 
-/** Of the monitors of one address, the one that checks just this, or any: one that a person changed is still theirs. */
+/** Of the monitors of the address, the one that checks just this, or any: one that a person changed is still theirs. */
 export const forAddress = <Row extends Fields>(rows: readonly Row[], fields: Fields) => {
-    const wanted = JSON.stringify(checkOf(fields));
-    return rows.find((row) => JSON.stringify(checkOf(row)) === wanted) ?? rows[0];
+    const keyOf = (sign: Sign, f: Fields) => JSON.stringify(sign(f));
+    const there = rows.filter((row) => keyOf(targetOf, row) === keyOf(targetOf, fields));
+    return there.find((row) => keyOf(checkOf, row) === keyOf(checkOf, fields)) ?? there[0];
 };

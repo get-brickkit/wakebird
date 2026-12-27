@@ -944,16 +944,18 @@ An entry that cannot be read is left out by name, and the rest is imported.
 
 A maintenance window is left out when it would become public. Wakebird shows a window, with its title and times, on every status page that has one of its monitors. Uptime Kuma shows it only on the pages you chose, and Checkmate on none. **Your monitors will alert during this maintenance.** Add the window yourself if visitors may see its title, or pause the monitors for that time.
 
-A line of a status page is left out when visitors would see something of a monitor that is already there: another name, another address, or its maintenance. The rest of the page is imported.
+A line of a status page is left out when visitors would see something of a monitor that is already there: another name, or its maintenance. The rest of the page is imported.
 
 ## If you import a second time
 
 A monitor is already there when it asks the same address the same question and expects the same answer: the same record type and resolver, method, headers and body, accepted codes, keyword or JSON value, and so on. Its name, interval, retries, timeout, group and channels do not matter. So an A and an MX record of one host are two monitors, and so are a plain and a keyword check of one page. Each monitor that is there stands for one of the file at most.
 
+Capitals and spaces around a name do not matter, and neither do capitals in a host name or the usual port. A path is compared as it is written.
+
 You may have changed a monitor since the last import. Then the plan names it:
 
-- **Already there with other settings:** it has the same name, type and host, or the same address and the same kind of check, but not the same settings. When its address differs, it is not put on an imported status page or in an imported maintenance window. It is not created again, and yours is not changed. The warning says which settings differ. If the one in the file is another monitor, add it by hand.
-- **New, though one that is there looks like it:** it is created. Delete one of the two if they are the same.
+- **Already there with other settings:** group, name, address and question are the same, and only the settings differ, such as the keyword or the accepted codes. It is not created again, and yours is not changed. The warning says which settings differ, and which maintenance window of the file it gets. If the one in the file is another monitor, add it by hand.
+- **New, though one that is there looks like it:** only the address or only the name is the same, for example because you changed the path, the port or the record type. It is created, because a missing monitor is worse than one too many. Delete one of the two if they are the same. If you keep both, the next import finds both and creates nothing. If you delete the copy, the next import creates it again.
 
 ## If you imported with 0.2.1 or older
 

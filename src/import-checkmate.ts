@@ -16,6 +16,7 @@ import {
     toNumber,
     warn,
     type Plan,
+    labelOf,
 } from "./import-plan";
 import { MAX_PATTERN } from "./regex";
 import { DNS_TYPES } from "./schema";
@@ -158,12 +159,15 @@ export function parseCheckmate(data: CheckmateData): Plan {
         data.monitors,
         (m) => m.name,
         (m, i) => {
-            const name = str(m.name) || `Monitor ${i + 1}`;
+            const ownName = str(m.name) || `Monitor ${i + 1}`;
+            const group = str(m.group);
+            const hasGroup = group !== "" && !OBJECT_ID.test(group);
+            const name = labelOf({ name: ownName, group: hasGroup ? group : "" });
             const type = str(m.type).toLowerCase();
             const skip = (reason: string) =>
                 void plan.skipped.push({ kind: "monitor", name, reason });
             const target = str(m.url).trim();
-            const spec: MonitorSpec = { name: losses.cut(name, 100, name, "name") };
+            const spec: MonitorSpec = { name: losses.cut(ownName, 100, name, "name") };
 
             if (type === "http") {
                 spec.type = "http";
@@ -258,9 +262,7 @@ export function parseCheckmate(data: CheckmateData): Plan {
             );
             const description = losses.cut(str(m.description), 500, name, "description");
             if (description) spec.description = description;
-            const group = str(m.group);
-            if (group && !OBJECT_ID.test(group))
-                spec.group = losses.cut(group, 60, name, "group name");
+            if (hasGroup) spec.group = losses.cut(group, 60, name, "group name");
             else if (group || str(m.groupId))
                 losses.add(
                     "Checkmate does not give the name of the group, so it was left out",

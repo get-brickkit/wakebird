@@ -378,6 +378,9 @@ describeDatabase("MCP write tools", () => {
                 (await tool(x, key, "setup_monitoring", { urls: ["https://one.test/"] })).data
                     .monitors[0];
             expect(await one()).toMatchObject({ id: made, reused: true });
+            // The same address in other words.
+            const other = await tool(x, key, "setup_monitoring", { urls: ["https://ONE.test"] });
+            expect(other.data.monitors[0]).toMatchObject({ id: made, reused: true });
             // Of several, the plain check is the one that was asked for.
             const plain = await a.call("/api/uptime/monitor", {
                 name: "p",

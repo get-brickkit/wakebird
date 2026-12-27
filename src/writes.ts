@@ -187,15 +187,7 @@ export async function findMonitor(
     const rows: MonitorRow[] = await db
         .select()
         .from(monitors)
-        .where(
-            and(
-                eq(monitors.orgId, orgId),
-                eq(monitors.type, fields.type as any),
-                eq(monitors.url, (fields.url as string | undefined) ?? ""),
-                eq(monitors.host, (fields.host as string | undefined) ?? ""),
-                eq(monitors.port, (fields.port as number | undefined) ?? 0),
-            ),
-        )
+        .where(and(eq(monitors.orgId, orgId), eq(monitors.type, fields.type as any)))
         .orderBy(monitors.createdAt, monitors.id);
     return forAddress(rows, fields);
 }

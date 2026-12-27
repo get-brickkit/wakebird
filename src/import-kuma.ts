@@ -27,6 +27,7 @@ import {
     warn,
     type Plan,
     type PlanWindow,
+    labelOf,
 } from "./import-plan";
 import { validTimezone, zonedToUtc } from "../web/shared/maintenance";
 import { DNS_TYPES, JSON_OPS } from "./schema";
@@ -587,9 +588,10 @@ function readMonitor(
     m: Row,
     type: string,
 ) {
-    const name = nameOf(m);
+    const parent = family.parentOf(m);
+    const name = labelOf({ name: nameOf(m), group: parent && nameOf(parent) });
     const skip = (reason: string) => void plan.skipped.push({ kind: "monitor", name, reason });
-    const spec: MonitorSpec = { name: losses.cut(name, 100, name, "name") };
+    const spec: MonitorSpec = { name: losses.cut(nameOf(m), 100, name, "name") };
     const hostname = text(m, "hostname");
     const url = text(m, "url");
     switch (type) {
@@ -746,7 +748,6 @@ function readMonitor(
     spec.invert = bool(pick(m, "upsideDown", "upside_down"));
     if (spec.invert && type === "push")
         losses.add("Push monitors cannot be upside down in Wakebird", name);
-    const parent = family.parentOf(m);
     if (parent) spec.group = losses.cut(nameOf(parent), 60, name, "group name");
     const tags = tagsOf(losses, name, m.tags);
     if (tags.length) spec.tags = tags;

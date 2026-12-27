@@ -116,6 +116,35 @@ const FIVE: Record<string, () => File> = {
     }),
 };
 
+/** Three monitors with the names that every team uses, in the group of one team. */
+const TEAMS: Record<string, (group: string, port: number) => File> = {
+    "Uptime Kuma database": (group, port) => kuma(kumaTeam(group, port)),
+    "Uptime Kuma backup": (group, port) => ({
+        source: "uptime-kuma",
+        text: JSON.stringify({ monitorList: kumaTeam(group, port) }),
+    }),
+    Gatus: (group, port) =>
+        yaml([
+            { name: "health", group, url: `${PAGE}${group}/health` },
+            { name: "ready", group, url: `${PAGE}${group}/ready` },
+            { name: "db", group, url: `tcp://${HOST}:${port}` },
+        ]),
+    Checkmate: (group, port) => ({
+        source: "checkmate",
+        text: JSON.stringify([
+            { id: "1", name: "health", group, type: "http", url: `${PAGE}${group}/health` },
+            { id: "2", name: "ready", group, type: "http", url: `${PAGE}${group}/ready` },
+            { id: "3", name: "db", group, type: "port", url: HOST, port },
+        ]),
+    }),
+};
+const kumaTeam = (group: string, port: number): Row[] => [
+    { id: 1, name: group, type: "group", active: 1 },
+    page(2, "health", { url: `${PAGE}${group}/health`, parent: 1 }),
+    page(3, "ready", { url: `${PAGE}${group}/ready`, parent: 1 }),
+    { id: 4, name: "db", type: "port", hostname: HOST, port, parent: 1 },
+];
+
 const setUp = async () => {
     const x = await open({ maxConnections: 1 });
     const ann = await x.signUp();
@@ -143,7 +172,7 @@ const setUp = async () => {
     const names = async () => (await rows()).map((m) => m.name).sort();
     const edit = async (name: string, data: Row) =>
         x.db.update(monitors).set(data).where(eq(monitors.name, name));
-    return { x, ann, run, rows, names, edit };
+    return { x, ann, preview, run, rows, names, edit };
 };
 const NEW = "New, though a monitor that is already there looks like it";
 const KEPT = "Already there with other settings";
@@ -216,13 +245,16 @@ describeDatabase("a second import", () => {
         ["its interval and its channels", { intervalSec: 300, retries: 7, channelIds: [] }, null],
         ["its keyword", { keyword: "bye" }, "Word (keyword)"],
         ["its keyword away", { keyword: "" }, "Word (keyword)"],
-        ["its name and its keyword", { name: "Mine", keyword: "bye" }, "Word (Mine: keyword)"],
         [
             "its codes and its headers",
             { acceptedStatus: "200", headers: [{ name: "a", value: "SECRET" }] },
             "Word (headers, accepted status codes)",
         ],
-        ["its path", { url: "https://example.com/health" }, "Word (address)"],
+        [
+            "how its name and its address are written",
+            { name: " word ", url: "HTTPS://Example.com:443" },
+            null,
+        ],
     ];
     for (const [what, data, named] of edits)
         it(`creates nothing new after a person changed ${what}`, async () => {
@@ -243,64 +275,128 @@ describeDatabase("a second import", () => {
             }
         });
 
-    it("does not show visitors a monitor of the same name that has another address", async () => {
-        const { run, x } = await setUp();
-        await run(kuma([page(1, "API", { url: "https://example.com/internal" })]));
-        const { report } = await run(
+    const moves: [string, Row, string][] = [
+        ["its path", { url: "https://example.com/health" }, "Word (like Word)"],
+        ["its scheme", { url: "http://example.com/" }, "Word (like Word)"],
+        [
+            "its name in capitals and its path",
+            { name: "WORD", url: "https://example.com/a" },
+            "Word (like WORD)",
+        ],
+        ["its name and its keyword", { name: "Mine", keyword: "bye" }, "Word (like Mine)"],
+        ["its method", { method: "HEAD" }, "Word (like Word)"],
+        ["its request body", { body: "{}" }, "Word (like Word)"],
+    ];
+    for (const [what, data, named] of moves)
+        it(`creates one copy, by name and only once, after a person changed ${what}`, async () => {
+            const { run, rows, edit } = await setUp();
+            // Nothing else of the file is there, so nothing else can lead to the warning.
+            const file = () => kuma([keyword(4, "Word", "hello")]);
+            await run(file());
+            await edit("Word", data);
+            const [mine] = await rows();
+            const second = await run(file());
+            expect(second.report.created.monitors).toBe(1);
+            expect(second.said).toContain("None of these monitors is already there");
+            expect(second.said).toMatch(
+                new RegExp(`${NEW}.*: ${named.replace(/[()]/g, "\\$&")}$`, "m"),
+            );
+            expect(await rows()).toContainEqual(mine);
+            const third = await run(file());
+            expect(third.report.created.monitors).toBe(0);
+            expect(third.said).not.toContain(NEW);
+            expect(await rows()).toHaveLength(2);
+        });
+
+    it("keeps another path apart: a slash at its end, and capitals", async () => {
+        const { run, rows } = await setUp();
+        const paths = ["a", "a/", "A"];
+        for (const path of paths) {
+            const url = `https://example.com/${path}`;
+            const { report } = await run(kuma([page(1, "Page", { url })]));
+            expect(report.created.monitors).toBe(1);
+        }
+        expect(await rows()).toHaveLength(paths.length);
+    });
+
+    it("creates an MX record with the name of the A record that is there", async () => {
+        const { run, rows } = await setUp();
+        await run(kuma([dns(1, "example.com", "A")]));
+        const { said } = await run(kuma([dns(1, "example.com", "MX")]));
+        expect((await rows()).map((m) => m.dnsType).sort()).toEqual(["A", "MX"]);
+        expect(said).toContain(": example.com (like example.com)");
+    });
+
+    it("puts a window and a page of the file on the copy, and not on the monitor with another address", async () => {
+        const { run, x, rows } = await setUp();
+        const internal = "https://example.com/internal";
+        await run(kuma([page(1, "API", { url: internal })]));
+        await run(
             kuma([page(1, "API")], {
+                maintenance: [
+                    {
+                        ...WINDOW,
+                        id: 1,
+                        active: 1,
+                        strategy: "recurring-interval",
+                        interval_day: 1,
+                    },
+                ],
+                monitor_maintenance: [{ id: 1, maintenance_id: 1, monitor_id: 1 }],
+                maintenance_status_page: [{ id: 1, maintenance_id: 1, status_page_id: 1 }],
                 status_page: [{ id: 1, slug: "a", title: "Public" }],
                 group: [{ id: 1, name: "Web", status_page_id: 1, weight: 1 }],
                 monitor_group: [{ id: 1, monitor_id: 1, group_id: 1, weight: 1 }],
             }),
         );
-        expect(report.skipped).toContainEqual({
-            kind: "line",
-            name: "API (Public)",
-            reason: "visitors would see the monitor that is already there, and it has another address",
-        });
-        expect(await x.rows(statusPages)).toEqual([]);
+        const copy = (await rows()).find((m) => m.url !== internal);
+        expect(await x.rows(maintenance)).toMatchObject([{ monitorIds: [copy.id] }]);
+        expect(await x.rows(statusPages)).toMatchObject([{ groups: [{ monitorIds: [copy.id] }] }]);
     });
 
-    it("does not hold back the alerts of a monitor with another address", async () => {
-        const { run, x, rows } = await setUp();
-        const window = { ...WINDOW, active: 1, strategy: "recurring-interval", interval_day: 1 };
-        await run(kuma([page(1, "API", { url: "https://example.com/internal" })]));
-        const { report, said } = await run(
-            kuma([page(1, "API"), page(2, "New", { url: "https://new.example.com/" })], {
-                maintenance: [
-                    { ...window, id: 1, title: "Both" },
-                    { ...window, id: 2, title: "Alone" },
-                    { ...window, id: 3, title: "Off", active: 0 },
-                    {
-                        ...window,
-                        id: 4,
-                        title: "Over",
-                        strategy: "single",
-                        start_date: "2020-01-01 10:00:00",
-                        end_date: "2020-01-01 12:00:00",
-                    },
-                ],
-                monitor_maintenance: [
-                    { id: 1, maintenance_id: 1, monitor_id: 1 },
-                    { id: 2, maintenance_id: 1, monitor_id: 2 },
-                    { id: 3, maintenance_id: 2, monitor_id: 1 },
-                    { id: 4, maintenance_id: 3, monitor_id: 1 },
-                    { id: 5, maintenance_id: 4, monitor_id: 1 },
-                ],
-            }),
-        );
-        const fresh = (await rows()).find((m) => m.name === "New");
-        expect(await x.rows(maintenance)).toMatchObject([
-            { title: "Both", monitorIds: [fresh.id] },
-        ]);
-        expect(said).toContain("not added to their maintenance window: API (Both), API (Alone)");
-        expect(said).toMatch(/pause the monitors for that time: Alone$/m);
-        expect(report.skipped).toContainEqual({
-            kind: "window",
-            name: "Alone",
-            reason: "its monitors are already there with another address",
-        });
+    it("names the window that it puts on a monitor with another keyword", async () => {
+        for (const [tool, file] of Object.entries(FIVE)) {
+            const { run, edit, x } = await setUp();
+            await run(file());
+            await edit("Word", { keyword: "bye" });
+            const { said } = await run(file());
+            const title = (await x.rows(maintenance))[0]?.title;
+            expect(title === undefined).toBe(/backup|Checkmate/.test(tool));
+            expect(said).toContain(`: Word (keyword${title ? `; maintenance: ${title}` : ""})`);
+            expect(said.includes("holds back the alerts")).toBe(title !== undefined);
+        }
     });
+
+    for (const [tool, file] of Object.entries(TEAMS)) {
+        it(`${tool}: creates the monitors of another group with the same names, and names both with their group`, async () => {
+            const { run, rows } = await setUp();
+            await run(file("orders", 5432));
+            const { report, said, seen } = await run(file("payments", 5433));
+            expect(report.created.monitors).toBe(3);
+            expect(said).toContain("None of these monitors is already there");
+            expect(said).toContain("New: payments/health, payments/ready, payments/db.");
+            expect(said).toContain(
+                ": payments/health (like orders/health), payments/ready (like orders/ready), payments/db (like orders/db)",
+            );
+            expect(report.warnings).toEqual(seen.warnings);
+            expect(await rows()).toHaveLength(6);
+            const again = await run(file("payments", 5433));
+            expect(again.report.created.monitors).toBe(0);
+            expect(again.said).toContain("3 of these monitors are already there and are kept.");
+            expect(again.said).not.toContain(NEW);
+            expect(again.report.skipped.map((s: any) => s.name)).toContain("payments/health");
+        });
+
+        it(`${tool}: keeps monitors whose name and address are only written in another way`, async () => {
+            const { run, rows, edit } = await setUp();
+            await run(file("orders", 5432));
+            await edit("health", { name: "Health ", url: "https://EXAMPLE.com:443/orders/health" });
+            await edit("db", { host: "Example.COM" });
+            const { report } = await run(file("orders", 5432));
+            expect(report.created.monitors).toBe(0);
+            expect(await rows()).toHaveLength(3);
+        });
+    }
 
     it("creates nothing new over what 0.2.3 made of a Gatus file, and says what is not as in the file", async () => {
         const { run, rows, edit } = await setUp();
@@ -361,7 +457,10 @@ describe("matchMonitors", () => {
             keyword: `other ${ref}`,
         }));
         const { same, similar } = matchMonitors(rows as any, wanted);
-        expect(new Set([...same.values()].map((s) => s.row.id)).size).toBe(5000);
-        expect(similar.size).toBe(0);
+        expect(same.size).toBe(0);
+        expect(similar.size).toBe(5000);
+        const names = wanted.map((w) => ({ ...w, fields: { ...w.fields, keyword: "k" } }));
+        const again = matchMonitors(wanted.map((w) => ({ ...w.fields, id: w.ref })) as any, names);
+        expect(new Set([...again.same.values()].map((s) => s.row.id)).size).toBe(5000);
     });
 });

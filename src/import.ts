@@ -15,6 +15,7 @@ import { parseGatusConfig } from "./import-gatus";
 import { isSqlite, parseKumaBackup, parseKumaDb } from "./import-kuma";
 import {
     ImportError,
+    labelOf,
     previewOf,
     type ImportReport,
     type ImportSource,
@@ -122,7 +123,7 @@ export function createApplier({ db, baseURL }: { db: any; baseURL: string }) {
         const monitorIds = new Map<string, string>();
         const fresh = new Set<string>();
         for (const m of plan.monitors) {
-            const name = m.spec.name ?? "Monitor";
+            const name = labelOf(m.spec);
             try {
                 const fields: Record<string, unknown> = monitorInput(m);
                 const existing = there.get(m.ref);
@@ -135,7 +136,7 @@ export function createApplier({ db, baseURL }: { db: any; baseURL: string }) {
                         reason:
                             existing.differs.length === 0
                                 ? "a monitor for the same target is already there"
-                                : `${existing.row.name} is already there with other settings (${existing.differs.join(", ")}), and was not changed`,
+                                : `${labelOf(existing.row)} is already there with other settings (${existing.differs.join(", ")}), and was not changed`,
                     });
                     continue;
                 }
