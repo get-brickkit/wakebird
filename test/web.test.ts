@@ -208,6 +208,7 @@ describe("custom domains", () => {
                     passwordSignIn: true,
                     providers: [],
                 },
+                policy: true,
             }),
         );
         expect(out.model.route).toMatchObject({ _tag: "Status", slug: "acme" });
@@ -266,7 +267,8 @@ describe("custom domains", () => {
             );
         expect(click("/status/acme/rss")).toEqual(["LoadHref"]);
         expect(click("/badge/abc/status.svg")).toEqual(["LoadHref"]);
-        expect(click("/status/acme")).toEqual(["Navigate"]);
+        // The page comes with a policy of its own.
+        expect(click("/status/acme")).toEqual(["LoadHref"]);
         expect(click("/status-pages/p1")).toEqual(["Navigate"]);
     });
 
@@ -2308,7 +2310,7 @@ describe("first account setup", () => {
     it("leaves /setup for sign-in once there is an account", () => {
         const result = update(
             { ...emptyModel(AppRoute.Setup(), 0), session: SESSION.SignedOut },
-            Message.LoadedInstance({ instance: server(false) }),
+            Message.LoadedInstance({ instance: server(false), policy: false }),
         );
         expect(names(result)).toEqual(["Replace"]);
     });

@@ -4,8 +4,9 @@ import "@ui-sdk/web/select";
 import { Runtime } from "foldkit";
 import { Message, Model, init, subscriptions, update, view } from "./app";
 import { installDitherSheet } from "./dither";
+import { styleNonce } from "./nonce";
 
-installDitherSheet();
+installDitherSheet(styleNonce());
 
 document.addEventListener("click", (event) => {
     const button = (event.target as Element).closest<HTMLButtonElement>("[data-copy-code]");

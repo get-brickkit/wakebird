@@ -31,6 +31,7 @@ import {
     landing,
     loading,
     notFound,
+    unshown,
     resetPassword,
     setup,
     signIn,
@@ -149,6 +150,7 @@ const TITLES: Record<ReturnType<typeof screenOf>, string | null> = {
     Changelog: "Changelog",
     Preview: "Preview",
     NotFound: "Page not found",
+    Unshown: "Status page",
     Home: "Monitors",
     Monitor: "Monitor",
     Notifications: "Notifications",
@@ -296,6 +298,8 @@ function body(model: Model, h: H, screen: ReturnType<typeof screenOf>) {
                 : home(h, model);
         case "NotFound":
             return notFound(h, model.route._tag === "NotFound" ? model.route.path : "");
+        case "Unshown":
+            return unshown(h);
         case "Landing":
             return landing(h, model);
         case "Home":

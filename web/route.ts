@@ -37,6 +37,8 @@ export const AppRoute = defineRouteUnion({
     Docs: {},
     Doc: { slug: Schema.String },
     NotFound: { path: Schema.String },
+    /** No address leads here: a status page that came without its policy, and could not be opened with it. */
+    Unshown: {},
 });
 export type AppRoute = typeof AppRoute.Type;
 

@@ -110,6 +110,7 @@ export const Message = defineMessageUnion({
     ChangedUrl: { url: Url },
     ClickedLink: { request: UrlRequest },
     CompletedNavigate: {},
+    FailedSendOn: {},
     /** Changes nothing: Mount needs a Message to report. */
     CompletedMountBackdrop: {},
     CompletedMountPreview: {},
@@ -127,7 +128,8 @@ export const Message = defineMessageUnion({
     /** Changes nothing: a Command needs a Message to report. */
     SavedSidebar: {},
     SetNav: { open: Schema.Boolean },
-    LoadedInstance: { instance: Instance },
+    /** `policy`: the document came with the policy of a status page. */
+    LoadedInstance: { instance: Instance, policy: Schema.Boolean },
     LoadedSmtp: { smtp: Smtp },
     SubmittedSmtp: {},
     ClickedTestSmtp: {},

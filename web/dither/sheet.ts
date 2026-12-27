@@ -106,10 +106,11 @@ export const ditherSheet = (): string => {
     ].join("\n");
 };
 
-export const installDitherSheet = (): void => {
+export const installDitherSheet = (nonce = ""): void => {
     if (document.getElementById("dither-sheet")) return;
     const style = document.createElement("style");
     style.id = "dither-sheet";
+    style.nonce = nonce;
     style.textContent = ditherSheet();
     document.head.append(style);
 };

@@ -1,4 +1,6 @@
 import { MONITOR_KINDS } from "../shared/monitor-types";
+import { Schema } from "effect";
+import { CustomElement } from "foldkit";
 import type { Html, HtmlBuilder } from "foldkit/html";
 import {
     dateTime,
@@ -339,6 +341,19 @@ export const saved = (h: H, model: Model, scope: string): Html => {
 
 export const isBusy = (model: Model, scope: string) => model.busy.includes(scope);
 
+// Only its writer of a property is used, on a plain input: `h` has none. The tag is never drawn.
+const quietInput = CustomElement.define({
+    tag: "quiet-input",
+    properties: { value: Schema.String },
+    events: {},
+});
+
+/** `h.Value` also writes the text into the `value` attribute. A password or an email address stays out of the markup. */
+const typed = (h: H, type: string | undefined, value: string) =>
+    type === "password" || type === "email"
+        ? quietInput.withMessage(h).Value(value)
+        : h.Value(value);
+
 export const textField = (
     h: H,
     model: Model,
@@ -361,7 +376,7 @@ export const textField = (
         options.label,
         h.input([
             h.Type(options.type ?? "text"),
-            h.Value(model.fields[options.key] ?? options.fallback ?? ""),
+            typed(h, options.type, model.fields[options.key] ?? options.fallback ?? ""),
             h.Class(options.mono ? "mono" : ""),
             h.Readonly(options.readonly === true),
             h.Required(options.required === true),
