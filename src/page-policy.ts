@@ -93,7 +93,8 @@ export const sitePolicy = (site: {
         `connect-src 'self' ${site.analytics}`,
         "object-src 'none'",
         "form-action 'self'",
-        "base-uri 'none'",
+        // Foldkit sets one, to the page's own address, in the document where it compares a drawn page with its own.
+        "base-uri 'self'",
         "frame-ancestors 'none'",
     ].join("; ");
 

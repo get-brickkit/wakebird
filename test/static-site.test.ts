@@ -16,7 +16,7 @@ import {
 } from "../web/app";
 import { DOCS } from "../web/docs";
 import { KEEP_EARLY_CLICKS, replayEarlyClicks } from "../web/early-clicks";
-import { ANALYTICS, STATIC_SITE_MARK, onStaticSite } from "../web/static-site";
+import { ANALYTICS, NO_NONCE, STATIC_SITE_MARK, onStaticSite } from "../web/static-site";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -247,6 +247,8 @@ describe("the files of the static site", () => {
             expect(html).not.toMatch(/<[a-z][^>]* on[a-z]+="/);
         }
         expect(inline).toBeGreaterThan(20);
+        // Without it the UI library adds plain <style> elements, which the policy refuses.
+        for (const html of files.values()) expect(html).toContain(NO_NONCE);
         expect(directives.get("script-src")!.join(" ")).not.toContain("unsafe");
         for (const name of ["script-src", "connect-src"])
             expect(directives.get(name)).toContain(new URL(ANALYTICS).origin);

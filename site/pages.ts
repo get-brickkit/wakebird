@@ -14,7 +14,7 @@ import { KEEP_EARLY_CLICKS } from "../web/early-clicks";
 import { GUIDES } from "../web/guides";
 import { renderMarkdown } from "../web/markdown";
 import { CHANNEL_KINDS } from "../web/shared/channel-kinds";
-import { ANALYTICS, DRAWN_BY, STATIC_SITE_MARK } from "../web/static-site";
+import { ANALYTICS, DRAWN_BY, NO_NONCE, STATIC_SITE_MARK } from "../web/static-site";
 
 const ORIGIN = "https://wakebird.dev";
 const FEED = "/changelog.xml";
@@ -94,7 +94,10 @@ const draw = async (html: string, path: string, title: string) => {
 };
 
 // Cloudflare sends this for an address that has no file. The app draws it, because the page depends on the address.
-await Bun.write("dist/404.html", swap(shell, /<\/head>/, `${STATIC_SITE_MARK}\n  </head>`));
+await Bun.write(
+    "dist/404.html",
+    swap(shell, /<\/head>/, `${STATIC_SITE_MARK}${NO_NONCE}\n  </head>`),
+);
 await Bun.write("dist/_redirects", "/home / 301\n");
 // Cloudflare adds these to every file it serves.
 await Bun.write(
@@ -110,7 +113,7 @@ for (const { path, title, description } of pages) {
     const t = Bun.escapeHTML(title);
     const d = Bun.escapeHTML(description);
     const url = `${ORIGIN}${path}`;
-    const head = `${STATIC_SITE_MARK}
+    const head = `${STATIC_SITE_MARK}${NO_NONCE}
     <link rel="canonical" href="${url}" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Wakebird" />
