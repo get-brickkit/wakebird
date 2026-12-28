@@ -1222,7 +1222,7 @@ The dashboard, sign-in, the docs and the editor's preview are sent with a \`Cont
 
 No other page can show the dashboard in a frame, not even one on your own server. A status page can still be [embedded anywhere](/docs/status-pages#what-a-page-may-load), and its own list is there.
 
-If your proxy hides the original \`Host\` and a status page has a custom domain, the server cannot tell the root of that domain from the dashboard's, so it leaves out the rule about frames there. [Pass the \`Host\` header](/docs/configuration#behind-a-proxy) to avoid it.
+If your proxy hides the original \`Host\` and a status page has a custom domain, the server cannot tell the root of that domain from the dashboard's, so it leaves out the rule about frames there. If the proxy sends the host of \`BASE_URL\` instead, the rule stays, and the page cannot be embedded at its own domain, only at \`/status/<slug>\`. [Pass the original \`Host\` header](/docs/configuration#behind-a-proxy) to avoid both.
 
 ## Limits and secrets
 
