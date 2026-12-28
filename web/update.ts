@@ -888,6 +888,7 @@ export const update = (model: Model, message: Message): Result =>
             commands: [SaveSidebar({ collapsed: !model.collapsed })],
         }),
         SavedSidebar: () => ({ model }),
+        ReplayedEarlyClicks: () => ({ model }),
         SetNav: ({ open }) => ({ model: { ...model, navOpen: open } }),
         LoadedTeam: ({ team }) => ({
             model: { ...model, team, errors: withError(model, "team", null) },

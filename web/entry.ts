@@ -6,7 +6,7 @@ import { Message, Model, init, initStaticSite, subscriptions, update, view } fro
 import { copyText } from "./browser";
 import { installDitherSheet } from "./dither";
 import { styleNonce } from "./nonce";
-import { onStaticSite } from "./static-site";
+import { DRAWN_BY, isDrawn, onStaticSite } from "./static-site";
 
 installDitherSheet(styleNonce());
 
@@ -24,17 +24,17 @@ document.addEventListener("click", (event) => {
     );
 });
 
-Runtime.run(
-    Runtime.makeApplication({
-        Model,
-        init: onStaticSite() ? initStaticSite : init,
-        update,
-        view,
-        subscriptions,
-        routing: {
-            onUrlRequest: (request) => Message.ClickedLink({ request }),
-            onUrlChange: (url) => Message.ChangedUrl({ url }),
-        },
-        container: document.getElementById("root"),
-    }),
-);
+const app = Runtime.makeApplication({
+    Model,
+    init: onStaticSite() ? initStaticSite : init,
+    update,
+    view,
+    subscriptions,
+    routing: {
+        onUrlRequest: (request) => Message.ClickedLink({ request }),
+        onUrlChange: (url) => Message.ChangedUrl({ url }),
+    },
+    container: document.getElementById("root"),
+});
+if (isDrawn()) Runtime.hydrate(app, { buildId: DRAWN_BY });
+else Runtime.run(app);

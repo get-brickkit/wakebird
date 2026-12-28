@@ -1,13 +1,19 @@
 // The page is drawn in the browser, so without this every address would share one title and one link preview.
-// Each public page gets its own HTML file with its own head, and the sitemap lists them all.
+// Each public page gets its own HTML file with its own head, and the sitemap lists them all. The page is drawn into
+// that file too, so its text is there before the app has loaded. The app then takes over the same elements.
+import { Effect } from "effect";
+import { injectIntoTemplate, renderToString } from "foldkit/experimental/server";
 import { rssFeed } from "../src/pages";
+import { initStaticSite, view } from "../web/app";
 import { RELEASES } from "../web/changelog";
 import { DEPLOYS } from "../web/deploy";
+import { ditherSheet } from "../web/dither";
 import { DOCS } from "../web/docs";
+import { KEEP_EARLY_CLICKS } from "../web/early-clicks";
 import { GUIDES } from "../web/guides";
 import { renderMarkdown } from "../web/markdown";
 import { CHANNEL_KINDS } from "../web/shared/channel-kinds";
-import { STATIC_SITE_MARK } from "../web/static-site";
+import { DRAWN_BY, STATIC_SITE_MARK } from "../web/static-site";
 
 const ORIGIN = "https://wakebird.dev";
 const FEED = "/changelog.xml";
@@ -68,6 +74,27 @@ const swap = (html: string, from: RegExp, to: string) => {
     return html.replace(from, () => to);
 };
 
+/** Its times depend on when and where it is read, so the browser draws it. */
+const NOT_DRAWN = "/demo";
+const DRAWN_HEAD = `<style id="dither-sheet">${ditherSheet()}</style>
+    ${KEEP_EARLY_CLICKS}
+  </head>`;
+
+const draw = async (html: string, path: string, title: string) => {
+    const drawn = await Effect.runPromise(
+        renderToString(
+            { routing: true, init: initStaticSite, view },
+            { url: `${ORIGIN}${path}`, buildId: DRAWN_BY },
+        ),
+    );
+    if (drawn.title !== title) throw new Error(`${path} has two titles: ${title}, ${drawn.title}`);
+    return injectIntoTemplate(swap(html, /<\/head>/, DRAWN_HEAD), drawn);
+};
+
+// Cloudflare sends this for an address that has no file. The app draws it, because the page depends on the address.
+await Bun.write("dist/404.html", swap(shell, /<\/head>/, `${STATIC_SITE_MARK}\n  </head>`));
+await Bun.write("dist/_redirects", "/home / 301\n");
+
 for (const { path, title, description } of pages) {
     const t = Bun.escapeHTML(title);
     const d = Bun.escapeHTML(description);
@@ -98,6 +125,7 @@ for (const { path, title, description } of pages) {
         `<meta name="description" content="${d}" />`,
     );
     html = swap(html, /<\/head>/, head);
+    if (path !== NOT_DRAWN) html = await draw(html, path, title);
     await Bun.write(path === "/" ? "dist/index.html" : `dist${path}.html`, html);
 }
 

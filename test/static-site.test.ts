@@ -14,6 +14,8 @@ import {
     view,
     type ModelType,
 } from "../web/app";
+import { DOCS } from "../web/docs";
+import { KEEP_EARLY_CLICKS, replayEarlyClicks } from "../web/early-clicks";
 import { STATIC_SITE_MARK, onStaticSite } from "../web/static-site";
 
 const ROOT = join(import.meta.dir, "..");
@@ -28,6 +30,10 @@ const url = (pathname: string, hash?: string) => ({
 });
 const names = (result: { commands?: readonly unknown[] }) =>
     (result.commands ?? []).map((c) => (c as { name: string }).name);
+
+/** What it does besides drawing. The clicks that came before the app are no request. */
+const asked = (result: { commands?: readonly unknown[] }) =>
+    names(result).filter((name) => name !== "ReplayEarlyClicks");
 
 const textOf = (model: ModelType): string => {
     const out: string[] = [];
@@ -72,10 +78,10 @@ describe("the static site", () => {
             const first = initStaticSite(url(path));
             expect([path, screenOf(first.model)]).toEqual([path, screen]);
             expect(first.model.session).toBe(SESSION.SignedOut);
-            expect(names(first)).toEqual([]);
+            expect(asked(first)).toEqual([]);
             expect(refreshEvery(first.model)).toBe(0);
         }
-        expect(names(initStaticSite(url("/docs/monitors", "types")))).toEqual(["ScrollTo"]);
+        expect(asked(initStaticSite(url("/docs/monitors", "types")))).toEqual(["ScrollTo"]);
         for (const path of ["/", "/home"])
             expect(textOf(initStaticSite(url(path)).model)).toContain(HEADLINE);
     });
@@ -87,7 +93,7 @@ describe("the static site", () => {
             const reached = update(home, { _tag: "ChangedUrl", url: url(path) } as never);
             for (const result of [opened, reached]) {
                 expect([path, screenOf(result.model)]).toEqual([path, "NoServer"]);
-                expect(names(result)).toEqual([]);
+                expect(asked(result)).toEqual([]);
                 expect(refreshEvery(result.model)).toBe(0);
                 expect(textOf(result.model)).not.toContain("Loading");
             }
@@ -154,8 +160,33 @@ describe("the mark of the static site", () => {
     });
 });
 
+describe("a click before the app runs", () => {
+    it("is made once for each button when the app is ready, and later ones are left alone", () => {
+        const page = {} as any;
+        let listen = (_: unknown) => {};
+        const script = KEEP_EARLY_CLICKS.replace(/<\/?script>/g, "");
+        new Function("globalThis", "addEventListener", script)(
+            page,
+            (_: string, listener: typeof listen) => (listen = listener),
+        );
+        let clicks = 0;
+        const button = { click: () => clicks++ };
+        const click = (on: unknown) => listen({ target: { closest: () => on } });
+        click(button);
+        click(button);
+        click(null);
+        expect(clicks).toBe(0);
+        replayEarlyClicks(page);
+        expect(clicks).toBe(1);
+        click(button);
+        replayEarlyClicks(page);
+        expect(clicks).toBe(1);
+    });
+});
+
 describe("the files of the static site", () => {
     let files: Map<string, string>;
+    let redirects: string;
     beforeAll(async () => {
         const dir = await mkdtemp(join(tmpdir(), "site-"));
         try {
@@ -165,6 +196,7 @@ describe("the files of the static site", () => {
             expect(built.stderr.toString()).toBe("");
             const dist = join(dir, "dist");
             files = new Map();
+            redirects = await Bun.file(join(dist, "_redirects")).text();
             for await (const path of new Bun.Glob("**/*.html").scan(dist))
                 files.set(path, await Bun.file(join(dist, path)).text());
         } finally {
@@ -177,5 +209,40 @@ describe("the files of the static site", () => {
         for (const [path, html] of files)
             expect([path, html.split(STATIC_SITE_MARK).length]).toEqual([path, 2]);
         expect(await Bun.file(join(ROOT, "index.html")).text()).not.toContain(STATIC_SITE_MARK);
+    });
+
+    it("have their text before the app runs, for the app to take over", () => {
+        expect(files.get("index.html")).toContain(HEADLINE);
+        for (const d of DOCS)
+            expect(files.get(`docs/${d.slug}.html`)).toContain(
+                `<h1>${Bun.escapeHTML(d.title)}</h1>`,
+            );
+        for (const [path, html] of files) {
+            if (path === "404.html" || path === "demo.html") continue;
+            expect([path, html.split("data-foldkit-app=").length]).toEqual([path, 2]);
+            expect(html).toContain('<style id="dither-sheet">');
+            expect(html).toContain(KEEP_EARLY_CLICKS);
+            expect(html).not.toContain("Loading…");
+        }
+    });
+
+    it("leave a page that depends on its address or on the time to the app", () => {
+        for (const path of ["404.html", "demo.html"])
+            expect(files.get(path)).toContain('<div id="root"></div>');
+        expect(redirects).toBe("/home / 301\n");
+    });
+
+    it("hide a custom element until its script runs", async () => {
+        const css = await Bun.file(join(ROOT, "web/style.css")).text();
+        const outer = [...files.values()].flatMap((html) => {
+            const open: string[] = [];
+            return [...html.matchAll(/<(\/?)([a-z]+-[a-z-]+)[\s>]/g)].flatMap(([, end, tag]) => {
+                if (end) open.pop();
+                else open.push(tag!);
+                return !end && open.length === 1 ? [tag!] : [];
+            });
+        });
+        expect([...new Set(outer)]).toEqual(["ui-dialog"]);
+        expect(css).toContain("ui-dialog:not(:defined) {\n    display: none;");
     });
 });

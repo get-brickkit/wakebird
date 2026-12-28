@@ -11,6 +11,15 @@ export const STATIC_SITE_MARK = `<meta name="wakebird-static-site" />`;
 export const onStaticSite = (): boolean =>
     globalThis.document?.querySelector('meta[name="wakebird-static-site"]') != null;
 
+/**
+ * The page and the app that takes it over must come from one build. Each HTML file names its script by the hash of
+ * its content, so they do, and Foldkit's own check only has to find the same word on both sides.
+ */
+export const DRAWN_BY = "wakebird-site";
+
+/** Foldkit puts this on the page it draws at build time. */
+export const isDrawn = (): boolean => document.querySelector("[data-foldkit-app]") !== null;
+
 /** What there is to know about the server when there is none, so that nothing waits for an answer. */
 export const STATIC_SITE = {
     edition: "static-site",

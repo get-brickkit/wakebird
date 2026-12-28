@@ -7,6 +7,7 @@ import {
     LoadPublic,
     LoadSession,
     Navigate,
+    ReplayEarlyClicks,
     readClaimed,
     readCollapsed,
     scrollToHash,
@@ -83,7 +84,7 @@ export const initStaticSite: typeof init = (url) => ({
         session: SESSION.SignedOut,
         instance: STATIC_SITE,
     },
-    commands: scrollToHash(url),
+    commands: [ReplayEarlyClicks(), ...scrollToHash(url)],
 });
 
 export const refreshEvery = (model: Model): number =>
