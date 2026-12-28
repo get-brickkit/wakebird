@@ -1042,7 +1042,7 @@ Delete what is there twice:
 
 ## If the import stops
 
-When the database does not answer, the import stops and says how much was created. The preview stays for 30 minutes. Press Import now again: it goes on where it stopped, and creates nothing twice. An agent that uses \`import_config\` cannot go on. Its report says what was created, and the one thing it stopped at may be there too.
+When the database does not answer, the import stops and says how much was created. The preview stays for 30 minutes, as long as the server keeps running: only with \`REDIS_URL\` does it survive a restart. Press Import now again: it goes on where it stopped, and creates nothing twice. It looks at your team's data again first. What you deleted since is not created again, and the report names it. A monitor that somebody added since is kept, as at a first import. An agent that uses \`import_config\` cannot go on. Its report says what was created, and the one thing it stopped at may be there too.
 
 ## What the report says
 

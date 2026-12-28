@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { secretUrl, type MonitorType } from "../web/shared/monitor-types";
 import { ApiError } from "./api";
@@ -18,12 +18,15 @@ import {
     ImportError,
     labelOf,
     previewOf,
+    withIds,
     type ImportReport,
     type ImportSource,
     type Plan,
+    type PlanPage,
+    type ReadyPlan,
 } from "./import-plan";
 import { storable } from "./logic";
-import { dailyStats, maintenance, monitors, statusPages } from "./schema";
+import { channels, dailyStats, maintenance, monitors, statusPages } from "./schema";
 import type { Net } from "./ssrf";
 import { createWriteApi, findChannel, message, statusOf, type Call } from "./writes";
 
@@ -78,25 +81,14 @@ export interface ApplyContext {
     orgId: string;
 }
 
-/** How far an import came that had to stop, so that the next try goes on from there. */
-interface Progress {
-    /** The monitors, pages and windows that were there before. */
-    before: string[];
-    /** What each step made or found, and `null` where it was refused. */
-    done: Record<string, string | null>;
-    /** The step that had no answer. It may have been done. */
-    open?: string;
-    /** The refs of the monitors that are new, and so get the history of the file. */
-    fresh: string[];
-    report: ImportReport;
-}
-type KeptPlan = Plan & { progress?: Progress };
+/** `made` has the ids of the rows that an import had created when it was stopped. */
+type KeptPlan = ReadyPlan & { made?: string[] };
 
-/** The database did not answer. What was done before is in `progress`. */
+/** The database did not answer. `report` and `made` tell what was done before. */
 class Stopped extends Error {
     constructor(
-        readonly plan: Plan,
-        readonly progress: Progress,
+        readonly made: string[],
+        readonly report: ImportReport,
         override readonly cause: unknown,
     ) {
         super("The database did not answer, so the import stopped");
@@ -105,21 +97,28 @@ class Stopped extends Error {
 
 /** An answer to what was asked, and not a failure on the way: asking again changes nothing. */
 const isRefusal = (cause: unknown) => (statusOf(cause) ?? 500) < 500;
+/** The message of the driver. The errors around it repeat the query, with the settings of a channel in it. */
+const rootOf = (cause: unknown): string =>
+    cause instanceof Error && cause.cause ? rootOf(cause.cause) : message(cause);
 
-type Made = { id: string; slug?: string; pushToken?: string | null };
-interface Step {
-    key: string;
-    create: () => Promise<Made>;
-    /** Finds what `create` made when its answer was lost. A step without it can be done twice. */
-    find?: () => Promise<Made | undefined>;
-    onMade: (made: Made) => void;
-    onRefused: (cause: unknown) => void;
-}
+type ImportTable = typeof channels | typeof monitors | typeof statusPages | typeof maintenance;
+type OwnRow = {
+    id: string;
+    slug?: string;
+    pushToken?: string | null;
+    domain?: string | null;
+    domainToken?: string | null;
+};
+const NO_MONITORS_LEFT = "none of its monitors were imported";
 
 export function createApplier({ db, baseURL }: { db: any; baseURL: string }) {
     const writes = createWriteApi({ db, baseURL });
 
-    const start = async (plan: Plan, orgId: string): Promise<Progress> => {
+    /** Creates what is not there yet. Throws `Stopped` when the database fails, and creates nothing twice after it. */
+    return async function applyImport(
+        plan: KeptPlan,
+        { call, orgId }: ApplyContext,
+    ): Promise<ImportReport> {
         const report: ImportReport = {
             created: { monitors: 0, channels: 0, pages: 0, windows: 0 },
             skipped: plan.skipped.map((s) => ({ kind: s.kind, name: s.name, reason: s.reason })),
@@ -128,40 +127,10 @@ export function createApplier({ db, baseURL }: { db: any; baseURL: string }) {
             pushUrls: [],
             domains: [],
         };
-        const { same } = await existingMonitors(db, orgId, plan);
-        const done: Progress["done"] = {};
-        for (const [i, m] of plan.monitors.entries()) {
-            const found = same.get(m.ref);
-            if (!found) continue;
-            done[`monitor ${i}`] = found.row.id;
-            report.skipped.push({
-                kind: "monitor",
-                name: labelOf(m.spec),
-                reason:
-                    found.differs.length === 0
-                        ? "a monitor for the same target is already there"
-                        : `${labelOf(found.row)} is already there with other settings (${found.differs.join(", ")}), and was not changed`,
-            });
-        }
-        const before: string[] = [];
-        for (const table of [monitors, statusPages, maintenance]) {
-            const rows: { id: string }[] = await db
-                .select({ id: table.id })
-                .from(table)
-                .where(eq(table.orgId, orgId));
-            before.push(...rows.map((r) => r.id));
-        }
-        return { before, done, fresh: [], report };
-    };
-
-    /** Goes on where `progress` ends. Throws `Stopped` when the database fails, and creates nothing twice after it. */
-    return async function applyImport(
-        { progress: kept, ...plan }: KeptPlan,
-        ctx: ApplyContext,
-    ): Promise<ImportReport> {
-        const { call, orgId } = ctx;
-        const progress = kept ?? (await start(plan, orgId));
-        const { done, report } = progress;
+        const madeBefore = new Set(plan.made);
+        const made = new Set(plan.made);
+        const skip = (kind: string, name: string, reason: string) =>
+            void report.skipped.push({ kind, name, reason });
         const fail = (kind: string, name: string) => (cause: unknown) =>
             void report.errors.push({
                 kind,
@@ -169,182 +138,183 @@ export function createApplier({ db, baseURL }: { db: any; baseURL: string }) {
                 error: isRefusal(cause) ? message(cause) : rootOf(cause),
             });
 
-        /** A row of the team that this import can have made: it was not there before, and no step has it. */
-        const findNew = async (
-            table: typeof monitors | typeof statusPages | typeof maintenance,
-            isIt: (row: any) => boolean,
-        ): Promise<Made | undefined> => {
-            const rows: Made[] = await db.select().from(table).where(eq(table.orgId, orgId));
-            const known = new Set([...progress.before, ...Object.values(done)]);
-            return rows.find((row) => !known.has(row.id) && isIt(row));
+        const rowsOf = async (table: ImportTable) => {
+            const rows: OwnRow[] = await db.select().from(table).where(eq(table.orgId, orgId));
+            return new Map(rows.map((row) => [row.id, row]));
         };
-        const answers = () => db.select({ id: monitors.id }).from(monitors).limit(1);
-
-        const step = async ({ key, create, find, onMade, onRefused }: Step) => {
-            if (key in done) return;
-            const settle = (made: Made) => {
-                onMade(made);
-                done[key] = made.id;
-            };
-            const refuse = (cause: unknown) => {
-                onRefused(cause);
-                done[key] = null;
-            };
-            let isUnsure = progress.open === key;
-            progress.open = key;
-            for (let failure: unknown, tries = 0; ; tries++) {
-                if (isUnsure) {
-                    // The question also shows whether the database is back. If not, the import stops here.
-                    const [made] = [await find?.(), await answers()];
-                    if (made) return settle(made);
-                    // It is there and fails at this one only, so the others go on.
-                    if (tries === 2) return refuse(failure);
-                }
+        /** Does it, and again when there was no answer. `find` tells whether it was done all the same. */
+        const surely = async <A>(
+            run: () => Promise<A>,
+            find: () => Promise<A | undefined>,
+            onRefused: (cause: unknown) => void,
+        ): Promise<A | undefined> => {
+            for (let tries = 1; ; tries++)
                 try {
-                    return settle(await create());
+                    return await run();
                 } catch (cause) {
-                    if (isRefusal(cause)) return refuse(cause);
-                    failure = cause;
-                    isUnsure = true;
+                    if (!isRefusal(cause)) {
+                        // This fails too while the database is away, and then the import stops here.
+                        const found = await find();
+                        if (found !== undefined) return found;
+                        // It is there and fails at this one only, so the others go on.
+                        if (tries < 3) continue;
+                    }
+                    onRefused(cause);
+                    return undefined;
                 }
+        };
+        /** The row with the id of the plan: it is there from the last press, or it is created. */
+        const rowFor = async (
+            table: ImportTable,
+            there: ReadonlyMap<string, OwnRow>,
+            { id, kind, name }: { id: string; kind: string; name: string },
+            create: (call: Call) => Promise<unknown>,
+        ): Promise<OwnRow | undefined> => {
+            const old = there.get(id);
+            if (old) {
+                made.add(id);
+                return old;
             }
+            if (madeBefore.has(id)) {
+                skip(kind, name, "it was deleted after this import had created it");
+                return undefined;
+            }
+            const find = async (): Promise<OwnRow | undefined> => {
+                const [row] = await db
+                    .select()
+                    .from(table)
+                    .where(and(eq(table.id, id), eq(table.orgId, orgId)));
+                return row;
+            };
+            const row = await surely(
+                async () => (await create((action, input) => call(action, input, id))) as OwnRow,
+                find,
+                fail(kind, name),
+            );
+            if (row) made.add(id);
+            return row;
         };
 
         const run = async () => {
-            // Rows of a file without an id share one ref, so a step is known by its place.
-            const madeOf = (kind: "channel" | "monitor", list: readonly { ref: string }[]) =>
-                new Map(list.map(({ ref }, i) => [ref, done[`${kind} ${i}`]]));
-            for (const [i, c] of plan.channels.entries()) {
-                const key = `channel ${i}`;
-                const find = () => findChannel(db, orgId, c.kind, c.config);
-                if (!(key in done) && progress.open !== key) {
-                    const same = await find();
-                    if (same) {
-                        done[key] = same.id;
-                        report.skipped.push({
-                            kind: "channel",
-                            name: c.name,
-                            reason: "a channel with the same settings is already there",
-                        });
-                        continue;
-                    }
+            // On every press: the team may have changed something since the last one.
+            const { same } = await existingMonitors(db, orgId, plan);
+            const ownChannels = await rowsOf(channels);
+            const ownMonitors = await rowsOf(monitors);
+            const ownPages = await rowsOf(statusPages);
+            const ownWindows = await rowsOf(maintenance);
+
+            const channelIds = new Map<string, string>();
+            for (const c of plan.channels) {
+                const other = ownChannels.has(c.id)
+                    ? undefined
+                    : await findChannel(db, orgId, c.kind, c.config);
+                if (other) {
+                    channelIds.set(c.ref, other.id);
+                    skip("channel", c.name, "a channel with the same settings is already there");
+                    continue;
                 }
-                await step({
-                    key,
-                    find,
-                    create: () =>
-                        writes.channel.create(call, {
+                const row = await rowFor(
+                    channels,
+                    ownChannels,
+                    { id: c.id, kind: "channel", name: c.name },
+                    (create) =>
+                        writes.channel.create(create, {
                             name: c.name,
                             kind: c.kind,
                             config: c.config,
                             sendOnRecovery: c.sendOnRecovery,
                         }),
-                    onMade: () => void report.created.channels++,
-                    onRefused: fail("channel", c.name),
-                });
+                );
+                if (!row) continue;
+                channelIds.set(c.ref, row.id);
+                report.created.channels++;
             }
 
-            const channelIds = madeOf("channel", plan.channels);
-            for (const [i, m] of plan.monitors.entries()) {
+            const monitorIds = new Map<string, string>();
+            const fresh = new Set<string>();
+            for (const m of plan.monitors) {
                 const name = labelOf(m.spec);
+                const other = ownMonitors.has(m.id) ? undefined : same.get(m.ref);
+                if (other) {
+                    monitorIds.set(m.ref, other.row.id);
+                    skip(
+                        "monitor",
+                        name,
+                        other.differs.length === 0
+                            ? "a monitor for the same target is already there"
+                            : `${labelOf(other.row)} is already there with other settings (${other.differs.join(", ")}), and was not changed`,
+                    );
+                    continue;
+                }
                 const fields: Record<string, unknown> = monitorInput(m);
                 const type = (fields.type ?? "http") as MonitorType;
-                const linked = m.channelRefs.flatMap((ref) => channelIds.get(ref) ?? []);
-                await step({
-                    key: `monitor ${i}`,
-                    find: () =>
-                        findNew(monitors, (row) => row.type === type && row.name === fields.name),
-                    create: () =>
-                        call("monitor.create", {
+                const linked = [
+                    ...new Set(m.channelRefs.flatMap((ref) => channelIds.get(ref) ?? [])),
+                ];
+                const row = await rowFor(
+                    monitors,
+                    ownMonitors,
+                    { id: m.id, kind: "monitor", name },
+                    (create) =>
+                        create("monitor.create", {
                             ...fields,
-                            ...(linked.length ? { channelIds: [...new Set(linked)] } : {}),
+                            ...(linked.length ? { channelIds: linked } : {}),
                         }),
-                    onMade: ({ pushToken }) => {
-                        progress.fresh.push(m.ref);
-                        report.created.monitors++;
-                        const address = pushToken ? secretUrl(baseURL, type, pushToken) : null;
-                        if (address) report.pushUrls.push({ name, url: address });
-                    },
-                    onRefused: fail("monitor", name),
-                });
+                );
+                if (!row) continue;
+                monitorIds.set(m.ref, row.id);
+                fresh.add(m.ref);
+                report.created.monitors++;
+                const address = row.pushToken ? secretUrl(baseURL, type, row.pushToken) : null;
+                if (address) report.pushUrls.push({ name, url: address });
             }
 
-            const monitorIds = madeOf("monitor", plan.monitors);
             const idsOf = (refs: readonly string[]) => [
                 ...new Set(refs.flatMap((ref) => monitorIds.get(ref) ?? [])),
             ];
-            for (const [i, p] of plan.statusPages.entries()) {
-                const key = `page ${i}`;
-                await step({
-                    key,
-                    find: () => findNew(statusPages, (row) => row.title === p.title),
-                    create: async () => {
-                        const data = pageInput(p, idsOf);
-                        try {
-                            return await writes.pages.create(call, { ...data, slug: p.slug });
-                        } catch (cause) {
-                            if (p.slug === undefined || statusOf(cause) !== 409) throw cause;
-                            return writes.pages.create(call, data);
-                        }
-                    },
-                    onMade: ({ slug }) => {
-                        report.created.pages++;
-                        if (p.slug !== undefined && slug !== p.slug)
-                            report.warnings.push(
-                                `${p.title}: the address /status/${p.slug} is taken, so the page is at /status/${slug}.`,
-                            );
-                    },
-                    onRefused: fail("page", p.title),
-                });
-                const id = done[key];
-                if (!id || !p.domain) continue;
-                const lost = () =>
-                    void report.warnings.push(
-                        `${p.title}: the domain ${p.domain} could not be set. Add it again on the status page.`,
-                    );
-                await step({
-                    key: `domain ${i}`,
-                    create: async () => {
-                        const set = await call("setPageDomain", { id, domain: p.domain });
-                        if (set?.domain)
-                            report.domains.push({
-                                page: p.title,
-                                domain: set.domain,
-                                record: `_wakebird.${set.domain}`,
-                                value: set.token,
-                            });
-                        else lost();
-                        return { id };
-                    },
-                    onMade: () => {},
-                    onRefused: lost,
-                });
-            }
-
-            for (const [i, w] of plan.maintenance.entries()) {
-                const ids = idsOf(w.monitorRefs);
-                const key = `window ${i}`;
-                if (ids.length === 0) {
-                    if (!(key in done))
-                        report.skipped.push({
-                            kind: "window",
-                            name: w.title,
-                            reason: "none of its monitors were imported",
-                        });
-                    done[key] = null;
+            for (const p of plan.statusPages) {
+                const data = pageInput(p, idsOf);
+                if (p.groups.length > 0 && data.groups.length === 0 && !ownPages.has(p.id)) {
+                    skip("page", p.title, NO_MONITORS_LEFT);
                     continue;
                 }
-                await step({
-                    key,
-                    find: () =>
-                        findNew(maintenance, (row) => row.title === w.title && row.kind === w.kind),
-                    create: () => call("maintenance.create", windowInput(w, ids)),
-                    onMade: () => void report.created.windows++,
-                    onRefused: fail("window", w.title),
-                });
+                const page = await rowFor(
+                    statusPages,
+                    ownPages,
+                    { id: p.id, kind: "page", name: p.title },
+                    async (create) => {
+                        try {
+                            return await writes.pages.create(create, { ...data, slug: p.slug });
+                        } catch (cause) {
+                            if (p.slug === undefined || statusOf(cause) !== 409) throw cause;
+                            return writes.pages.create(create, data);
+                        }
+                    },
+                );
+                if (!page) continue;
+                report.created.pages++;
+                if (p.slug !== undefined && page.slug !== p.slug)
+                    report.warnings.push(
+                        `${p.title}: the address /status/${p.slug} is taken, so the page is at /status/${page.slug}.`,
+                    );
+                if (p.domain) await setDomain(p, page);
             }
 
-            const fresh = new Set(progress.fresh);
+            for (const w of plan.maintenance) {
+                const ids = idsOf(w.monitorRefs);
+                if (ids.length === 0 && !ownWindows.has(w.id)) {
+                    skip("window", w.title, NO_MONITORS_LEFT);
+                    continue;
+                }
+                const row = await rowFor(
+                    maintenance,
+                    ownWindows,
+                    { id: w.id, kind: "window", name: w.title },
+                    (create) => create("maintenance.create", windowInput(w, ids)),
+                );
+                if (row) report.created.windows++;
+            }
+
             const days = plan.history
                 .filter((d) => fresh.has(d.monitorRef))
                 .map((d) => {
@@ -358,28 +328,52 @@ export function createApplier({ db, baseURL }: { db: any; baseURL: string }) {
                         latencySum: Math.min(d.latencySum, 2_000_000_000),
                     };
                 });
-            let isLost = false;
-            for (let i = 0; i < days.length && !isLost; i += 500)
-                await step({
-                    key: `history ${i}`,
-                    create: async () => {
+            for (let i = 0; i < days.length; i += 500) {
+                const isKept = await surely(
+                    async () => {
                         await db
                             .insert(dailyStats)
                             .values(days.slice(i, i + 500))
                             .onConflictDoNothing();
-                        return { id: "" };
+                        return true;
                     },
-                    onMade: () => {},
-                    onRefused: (cause) => {
-                        isLost = true;
-                        fail("history", "daily figures")(cause);
-                    },
+                    answers,
+                    fail("history", "daily figures"),
+                );
+                if (!isKept) break;
+            }
+        };
+        /** For what can be done twice: only asks whether the database is there. */
+        const answers = async () => {
+            await db.select({ id: monitors.id }).from(monitors).limit(1);
+            return undefined;
+        };
+        const setDomain = async (p: PlanPage, page: OwnRow) => {
+            const lost = () =>
+                void report.warnings.push(
+                    `${p.title}: the domain ${p.domain} could not be set. Add it again on the status page.`,
+                );
+            // Set at the last press, or by a person since.
+            const set: { domain: string | null; token: string | null } | undefined = page.domain
+                ? { domain: page.domain, token: page.domainToken ?? null }
+                : await surely(
+                      () => call("setPageDomain", { id: page.id, domain: p.domain }),
+                      answers,
+                      lost,
+                  );
+            if (set?.domain && set.token)
+                report.domains.push({
+                    page: p.title,
+                    domain: set.domain,
+                    record: `_wakebird.${set.domain}`,
+                    value: set.token,
                 });
+            else if (set) lost();
         };
         try {
             await run();
         } catch (cause) {
-            throw new Stopped(plan, progress, cause);
+            throw new Stopped([...made], report, cause);
         }
         return report;
     };
@@ -396,17 +390,11 @@ export interface PlanStore {
     delete(key: string): Effect.Effect<void, unknown>;
 }
 
-/** The message of the driver. The errors around it repeat the query, with the settings of a channel in it. */
-const rootOf = (cause: unknown): string =>
-    cause instanceof Error && cause.cause ? rootOf(cause.cause) : message(cause);
-const soFar = (progress: Progress | undefined) => {
-    if (!progress) return "Nothing has been created.";
-    const count = Object.values(progress.report.created).reduce((sum, n) => sum + n, 0);
-    // The last step may have been done without an answer.
-    return count === 0
-        ? "It had only just begun."
-        : `At least ${count} of the things in the file ${count === 1 ? "has" : "have"} been created.`;
-};
+/** The last thing may have been done without an answer. */
+const soFar = ({ made = [] }: KeptPlan) =>
+    made.length === 0
+        ? "As far as Wakebird knows, nothing has been created."
+        : `At least ${made.length} of the things in the file ${made.length === 1 ? "has" : "have"} been created.`;
 
 export function createImporter({
     db,
@@ -423,29 +411,22 @@ export function createImporter({
     const key = (orgId: string, token: string) => `import:${orgId}:${token}`;
     const ask = <A>(effect: Effect.Effect<A, unknown>) => Effect.runPromise(effect);
     const parse = async (orgId: string, input: ImportInput) =>
-        comparePlan(db, orgId, await parseImport(input, net));
-
-    /** Monitors, pages and windows may have changed since the preview, or since the import stopped. */
-    const compared = async (orgId: string, { progress, ...plan }: KeptPlan): Promise<KeptPlan> => {
-        const now = await comparePlan(db, orgId, plan);
-        // What an import made before it stopped is there too, so only the privacy of the windows is taken from it.
-        return progress ? { ...plan, maintenance: now.maintenance, progress } : now;
-    };
+        comparePlan(db, orgId, withIds(await parseImport(input, net)));
 
     return {
         parse,
         /** For a caller that cannot come back to go on. */
-        apply: (plan: Plan, ctx: ApplyContext) =>
+        apply: (plan: ReadyPlan, ctx: ApplyContext) =>
             applyImport(plan, ctx).catch((cause) => {
                 if (!(cause instanceof Stopped)) throw cause;
                 console.error("[import] stopped:", rootOf(cause));
-                const { report } = cause.progress;
+                const { report } = cause;
                 const error = `${cause.message}. What is not in this report was not created, except perhaps the one thing it stopped at: look for that one first`;
                 report.errors.push({ kind: "import", name: "The rest", error });
                 return report;
             }),
         preview: async (orgId: string, input: ImportInput) => {
-            const plan = await parseImport(input, net);
+            const plan = withIds(await parseImport(input, net));
             const token = randomBytes(24).toString("base64url");
             await ask(store.put(key(orgId, token), JSON.stringify(plan), PLAN_TTL_MS));
             return { token, ...previewOf(await comparePlan(db, orgId, plan)) };
@@ -470,10 +451,11 @@ export function createImporter({
                     "That preview has expired. Upload the file again.",
                 );
             }
-            let plan = JSON.parse(kept) as KeptPlan;
+            const plan = JSON.parse(kept) as KeptPlan;
             try {
-                plan = await compared(ctx.orgId, plan);
-                const report = await applyImport(plan, ctx);
+                // Monitors, pages and windows may have changed since the preview, or since the import stopped.
+                const now = await comparePlan(db, ctx.orgId, plan);
+                const report = await applyImport({ ...now, made: plan.made }, ctx);
                 // If the store fails now, the lock stays. So it is not run again.
                 await ask(
                     store.delete(place).pipe(Effect.andThen(store.delete(lock)), Effect.ignore),
@@ -481,7 +463,7 @@ export function createImporter({
                 return report;
             } catch (cause) {
                 if (cause instanceof Stopped) {
-                    plan = { ...cause.plan, progress: cause.progress };
+                    plan.made = cause.made;
                     await ask(store.put(place, JSON.stringify(plan), PLAN_TTL_MS));
                 }
                 await ask(store.delete(lock));
@@ -490,7 +472,7 @@ export function createImporter({
                 throw new ApiError(
                     503,
                     "unavailable",
-                    `The database did not answer, so the import stopped. ${soFar(plan.progress)} Press Import now again in a minute: it goes on from there, and creates nothing twice.`,
+                    `The database did not answer, so the import stopped. ${soFar(plan)} Press Import now again in a minute: it goes on from there, and creates nothing twice.`,
                 );
             }
         },

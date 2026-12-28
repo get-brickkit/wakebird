@@ -97,8 +97,9 @@ It is out again and stays out, whatever our sentences say. The download is about
 If the database went away in the middle of **Import now**, the import went on without it: a list of errors, half of
 your monitors, and a preview that was gone. Uploading the file again made the push monitors and pages a second time.
 
-Now the import stops, says how much it created, and keeps the preview for 30 minutes. Press **Import now** again, and it
-goes on where it stopped and creates nothing twice. Pressing it twice in a row does not run it twice either. An agent
+Now the import stops, says how much it created, and keeps the preview for 30 minutes, as long as the server keeps
+running. With `REDIS_URL` it survives a restart too. Press **Import now** again, and it goes on where it stopped and creates nothing
+twice. What you deleted in the meantime stays deleted, and the report says so. Pressing it twice in a row does not run it twice either. An agent
 that imports with `import_config` cannot go on yet: its report says what was created, and the one thing it stopped at may
 be there too.
 

@@ -2,21 +2,14 @@ import { expect, it } from "bun:test";
 import * as Brick from "@brickkit/core";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
-import { ApiError } from "../src/api";
 import { createImporter } from "../src/import";
 import { channels, dailyStats, maintenance, monitors, statusPages } from "../src/schema";
+import { callAs } from "../src/services/uptime/call";
 import type { Call } from "../src/writes";
 import { describeDatabase } from "./db";
-import { dbOf, expectStatus, fakeNet, importsOf, open, type Account } from "./helpers";
+import { crudOf, dbOf, expectStatus, fakeNet, importsOf, open, type Account } from "./helpers";
 
 const net = fakeNet({}, () => true);
-const PATHS: Record<string, string> = {
-    "channel.create": "channel",
-    "monitor.create": "monitor",
-    "statusPage.create": "status-page",
-    "maintenance.create": "maintenance",
-    setPageDomain: "set-page-domain",
-};
 /** Two jobs of one name, and two windows of one title: only what was made before tells them apart. */
 const file = (domain: string) =>
     dbOf({
@@ -55,17 +48,28 @@ const file = (domain: string) =>
         ],
     });
 
+type Stop = number | ((name: string, input: any) => boolean);
 /** A database that stops for good at one write, before or after that write is done, until `mend` is called. */
-function failingAt(x: Awaited<ReturnType<typeof open>>, who: Account, at: number, isDone: boolean) {
+async function failingAt(
+    x: Awaited<ReturnType<typeof open>>,
+    who: Account,
+    at: Stop,
+    isDone: boolean,
+) {
+    const caller = { user: { id: who.id }, org: { id: who.orgId, role: "owner" } };
+    const real: Call = await x.app.runPromise(callAs("import", caller) as any);
     let writes = 0;
     let isDown = false;
+    let hasStopped = false;
     const gone = () => {
         throw new Error("Connection terminated unexpectedly");
     };
-    const write = async <A>(run: () => Promise<A>) => {
+    const write = async <A>(name: string, input: unknown, run: () => Promise<A>) => {
         if (isDown) gone();
-        const isLast = writes++ === at;
-        if (isLast) isDown = true;
+        const place = writes++;
+        const isIt = typeof at === "number" ? place === at : at(name, input);
+        const isLast = isIt && !hasStopped;
+        if (isLast) isDown = hasStopped = true;
         if (isLast && !isDone) gone();
         const answer = await run();
         return isLast ? gone() : answer;
@@ -77,17 +81,14 @@ function failingAt(x: Awaited<ReturnType<typeof open>>, who: Account, at: number
             return (table: unknown) => ({
                 values: (rows: unknown) => ({
                     onConflictDoNothing: () =>
-                        write(async () => target.insert(table).values(rows).onConflictDoNothing()),
+                        write("history", rows, async () =>
+                            target.insert(table).values(rows).onConflictDoNothing(),
+                        ),
                 }),
             });
         },
     });
-    const call: Call = (name, input) =>
-        write(async () => {
-            const response = await who.raw(`/api/uptime/${PATHS[name]}`, input);
-            if (response.ok) return response.json();
-            throw new ApiError(response.status, "refused", await response.text());
-        });
+    const call: Call = (name, input, newId) => write(name, input, () => real(name, input, newId));
     return { db, call, mend: () => void (isDown = false), writes: () => writes };
 }
 
@@ -96,7 +97,7 @@ describeDatabase("an import that stops because the database fails", () => {
         const x = await open({ maxConnections: 1 });
         const outcome = async (at: number, isDone: boolean) => {
             const who = await x.signUp();
-            const mock = failingAt(x, who, at, isDone);
+            const mock = await failingAt(x, who, at, isDone);
             const importer = createImporter({
                 db: mock.db,
                 net,
@@ -164,7 +165,7 @@ describeDatabase("an import that stops because the database fails", () => {
         const refused = await applyRaw(token);
         await x.db.execute(sql`ALTER TABLE away RENAME TO maintenance`);
         await expectStatus(refused.clone(), 400);
-        expect(await refused.text()).toContain("Nothing has been created. Press Import now again");
+        expect(await refused.text()).toContain("nothing has been created. Press Import now again");
         expect(await x.rows(monitors)).toEqual([]);
         const report = await apply(token);
         expect(report.created).toEqual({ monitors: 3, channels: 1, pages: 1, windows: 2 });
@@ -211,7 +212,7 @@ describeDatabase("an import that stops because the database fails", () => {
                 get: (key) => (isAway ? Effect.fail(new Error("away")) : store.get(key)),
             },
         });
-        const { call } = failingAt(x, ann, Infinity, false);
+        const { call } = await failingAt(x, ann, Infinity, false);
         const bytes = file("a.example.com");
         const { token } = await importer.preview(ann.orgId, { source: "uptime-kuma", bytes });
         isAway = true;
@@ -232,5 +233,186 @@ describeDatabase("an import that stops because the database fails", () => {
         const text = JSON.stringify({ monitorList });
         const { report } = await importsOf(x, ann).run({ source: "uptime-kuma", text });
         expect(report.created.monitors).toBe(2);
+    });
+
+    /** Stops at a write, lets the team change something, and presses again. */
+    const pressTwice = async (
+        at: Stop,
+        change: (
+            who: Account,
+            x: Awaited<ReturnType<typeof open>>,
+            bytes: Uint8Array,
+        ) => Promise<unknown>,
+        isDone = false,
+    ) => {
+        const x = await open({ maxConnections: 1 });
+        const who = await x.signUp();
+        const mock = await failingAt(x, who, at, isDone);
+        const importer = createImporter({
+            db: mock.db,
+            net,
+            baseURL: "http://localhost:5179",
+            store: Brick.Storage({ driver: Brick.memory() }),
+        });
+        const ctx = { call: mock.call, orgId: who.orgId };
+        const bytes = file("a.example.com");
+        const { token } = await importer.preview(who.orgId, { source: "uptime-kuma", bytes });
+        await expect(importer.confirm(ctx, token)).rejects.toThrow("did not answer");
+        mock.mend();
+        await change(who, x, bytes);
+        const report = await importer.confirm(ctx, token);
+        const names = new Map((await x.rows(monitors)).map((m: any) => [m.id, m.name]));
+        const named = (ids: string[]) => ids.map((id) => names.get(id) ?? "GONE");
+        const page = (await x.rows(statusPages)).find((p: any) => p.groups.length > 0);
+        return { x, report, page, lines: page && named(page.groups[0].monitorIds), named };
+    };
+    const removeOf = async (x: any, who: Account, table: any, resource: string, name: string) => {
+        for (const row of await x.rows(table))
+            if (row.name === name) await crudOf(who, resource).remove(row.id);
+    };
+    const GONE = "it was deleted after this import had created it";
+
+    it("goes on without the monitors that were deleted since, and says so", async () => {
+        for (const at of ["statusPage.create", "maintenance.create"]) {
+            const { report, lines, x, named } = await pressTwice(
+                (name) => name === at,
+                (who, x) => removeOf(x, who, monitors, "monitor", "Site"),
+            );
+            expect(report.errors).toEqual([]);
+            expect(report.created).toEqual({
+                monitors: 2,
+                channels: 1,
+                pages: 1,
+                windows: 1,
+            });
+            expect(report.skipped).toEqual([
+                { kind: "monitor", name: "Site", reason: GONE },
+                { kind: "window", name: "Repair", reason: "none of its monitors were imported" },
+            ]);
+            if (at === "statusPage.create") expect(lines).toEqual(["Job", "Job"]);
+            expect((await x.rows(maintenance)).map((w: any) => named(w.monitorIds))).toEqual([
+                ["Job"],
+            ]);
+        }
+    });
+
+    it("gives no address of a job that was deleted, and no page without a line", async () => {
+        const { report, page } = await pressTwice(
+            (name) => name === "statusPage.create",
+            async (who, x) => {
+                for (const name of ["Site", "Job"])
+                    await removeOf(x, who, monitors, "monitor", name);
+            },
+        );
+        expect(report.pushUrls).toEqual([]);
+        expect(report.created).toEqual({ monitors: 0, channels: 1, pages: 0, windows: 0 });
+        expect(report.errors).toEqual([]);
+        expect(page).toBeUndefined();
+    });
+
+    it("creates the other monitors when the channel was deleted", async () => {
+        const { x, report } = await pressTwice(
+            (name, input) => name === "monitor.create" && input.name === "Job",
+            (who, x) => removeOf(x, who, channels, "channel", "Chat"),
+        );
+        expect(report.errors).toEqual([]);
+        expect(report.created).toMatchObject({ monitors: 3, channels: 0 });
+        expect(report.skipped).toEqual([{ kind: "channel", name: "Chat", reason: GONE }]);
+        expect((await x.rows(monitors)).flatMap((m: any) => m.channelIds)).toEqual([]);
+    });
+
+    it("never takes a row of somebody else for its own, however alike the names are", async () => {
+        const internal = "https://internal.example.com/";
+        for (const isDone of [false, true]) {
+            const { x, report, page } = await pressTwice(
+                (name, input) => name === "monitor.create" && input.name === "Site",
+                async (who) => {
+                    await who.call("/api/uptime/monitor", { name: "Site", url: internal });
+                    await who.call("/api/uptime/monitor", { name: "Job", type: "push" });
+                    await who.call("/api/uptime/maintenance", {
+                        title: "Repair",
+                        kind: "daily",
+                        startTime: "02:00",
+                        durationMin: 60,
+                        timezone: "UTC",
+                        monitorIds: [],
+                    });
+                },
+                isDone,
+            );
+            expect(report.created).toEqual({ monitors: 3, channels: 1, pages: 1, windows: 2 });
+            const rows = await x.rows(monitors);
+            expect(rows).toHaveLength(5);
+            const theirs = rows.filter((m: any) => m.url === internal).map((m: any) => m.id);
+            expect(theirs).toHaveLength(1);
+            expect(page.groups[0].monitorIds).toHaveLength(3);
+            expect(page.groups[0].monitorIds).not.toContain(theirs[0]);
+            expect(report.pushUrls).toHaveLength(2);
+        }
+    });
+
+    it("makes its own page next to one with its title and address", async () => {
+        const { x, report } = await pressTwice(
+            (name) => name === "statusPage.create",
+            (who) =>
+                who.call("/api/uptime/status-page", {
+                    title: "Status",
+                    slug: "status",
+                    groups: [],
+                }),
+        );
+        expect(report.created.pages).toBe(1);
+        expect(report.warnings.join()).toContain("the address /status/status is taken");
+        const pages = await x.rows(statusPages);
+        expect(pages.map((p: any) => p.groups.length).sort()).toEqual([0, 1]);
+    });
+
+    it("keeps a monitor that somebody made in between, by hand or by an import in another tab", async () => {
+        const atSite: Stop = (name, input) => name === "monitor.create" && input.name === "Site";
+        const byHand = await pressTwice(atSite, (who) =>
+            who.call("/api/uptime/monitor", { name: "Site", url: "https://site.example.com/" }),
+        );
+        const inTab = await pressTwice(atSite, (who, x, bytes) =>
+            importsOf(x, who).run({ source: "uptime-kuma", file: bytes }),
+        );
+        for (const { x, report } of [byHand, inTab]) {
+            const sites = (await x.rows(monitors)).filter((m: any) => m.name === "Site");
+            expect(sites).toHaveLength(1);
+            expect(report.created.monitors).toBe(2);
+            expect(report.skipped).toContainEqual({
+                kind: "monitor",
+                name: "Site",
+                reason: "a monitor for the same target is already there",
+            });
+            expect(report.errors).toEqual([]);
+        }
+    });
+
+    it("does not show a monitor that got a private name in between", async () => {
+        const { lines, report } = await pressTwice(
+            (name) => name === "statusPage.create",
+            async (who, x) =>
+                x.db
+                    .update(monitors)
+                    .set({ name: "PRIVATE customer" })
+                    .where(eq(monitors.name, "Site")),
+        );
+        expect(lines).toEqual(["Job", "Job"]);
+        expect(report.skipped).toMatchObject([{ kind: "line" }]);
+    });
+
+    it("lets no request choose the id of a row", async () => {
+        const x = await open({ maxConnections: 1 });
+        const ann = await x.signUp();
+        const id = "00000000-0000-4000-8000-000000000000";
+        for (const [resource, body] of [
+            ["monitor", { name: "A", url: "https://a.example.com/" }],
+            ["channel", { name: "A", kind: "slack", config: { url: "https://x.co/" } }],
+            ["status-page", { title: "A", slug: "a", groups: [] }],
+            ["maintenance", { title: "A", kind: "manual", monitorIds: [] }],
+        ] as const) {
+            await crudOf(ann, resource).create({ ...body, id, newId: id });
+            expect((await crudOf(ann, resource).get(id)).status).toBe(404);
+        }
     });
 });

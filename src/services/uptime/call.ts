@@ -1,14 +1,14 @@
 import * as Brick from "@brickkit/core";
 import { Effect } from "effect";
 import type { Call } from "../../writes";
-import { Actor, type Caller } from "./actor";
+import { Actor, NewId, type Caller } from "./actor";
 import { uptime } from "./uptime.service";
 
 export const callAs = (from: string, caller: Caller) =>
     Effect.gen(function* () {
         const run = Effect.runPromiseWith(yield* Effect.context<never>());
         const actions: any = Brick.useService(uptime, { from });
-        const call: Call = (name, args) =>
+        const call: Call = (name, args, newId) =>
             run(
                 name
                     .split(".")
@@ -16,7 +16,10 @@ export const callAs = (from: string, caller: Caller) =>
                         (o, key) => o[key],
                         actions,
                     )(args)
-                    .pipe(Effect.provideService(Actor, caller)),
+                    .pipe(
+                        Effect.provideService(Actor, caller),
+                        Effect.provideService(NewId, newId),
+                    ),
             );
         return call;
     });

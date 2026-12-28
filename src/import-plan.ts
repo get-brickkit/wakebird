@@ -75,6 +75,27 @@ export interface Plan {
     warnings: string[];
     skipped: Skipped[];
 }
+type WithId<A> = A & { id: string };
+/**
+ * A plan whose rows have their ids before the first one is written. So an import that lost an answer, or was stopped,
+ * asks which of its rows are there, and never takes a row of somebody else for its own.
+ */
+export interface ReadyPlan extends Plan {
+    monitors: WithId<PlanMonitor>[];
+    channels: WithId<PlanChannel>[];
+    statusPages: WithId<PlanPage>[];
+    maintenance: WithId<PlanWindow>[];
+}
+export const withIds = (plan: Plan): ReadyPlan => {
+    const add = <A>(list: A[]) => list.map((item) => ({ ...item, id: crypto.randomUUID() }));
+    return {
+        ...plan,
+        monitors: add(plan.monitors),
+        channels: add(plan.channels),
+        statusPages: add(plan.statusPages),
+        maintenance: add(plan.maintenance),
+    };
+};
 export const emptyPlan = (source: ImportSource): Plan => ({
     source,
     monitors: [],

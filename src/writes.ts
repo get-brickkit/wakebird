@@ -9,7 +9,8 @@ import { MONITOR_KINDS, secretUrl, unhandled, type MonitorType } from "../web/sh
 import { forAddress, type MonitorRow } from "./same-monitor";
 import { channels, monitors } from "./schema";
 
-export type Call = (name: string, input?: unknown) => Promise<any>;
+/** `newId` is the id for the row that the call creates. */
+export type Call = (name: string, input?: unknown, newId?: string) => Promise<any>;
 const tcpPort = /^([A-Za-z0-9.-]{1,253}):(\d{1,5})$/;
 
 export type MonitorSpec = {
