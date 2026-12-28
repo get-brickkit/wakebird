@@ -283,6 +283,7 @@ const saved: PublicPage = {
     description: "",
     logoUrl: "",
     footer: "",
+    showPoweredBy: true,
     customCss: "",
     theme: "auto",
     look: DEFAULT_LOOK,
@@ -309,6 +310,7 @@ const page: StatusPage = {
     theme: "auto",
     showCertExpiry: false,
     noindex: false,
+    showPoweredBy: true,
     locked: false,
     emailUpdates: "off",
     ...DEFAULT_LOOK,
@@ -330,6 +332,32 @@ describe("the editor's preview", () => {
         expect(previewPage(saved, on, { ...show, mail: true }).subscribe).toBe(true);
         expect(previewPage(saved, on, { ...show, mail: false }).subscribe).toBe(false);
         expect(previewPage(saved, page, { ...show, mail: true }).subscribe).toBe(false);
+    });
+
+    it("shows the credit until the draft turns it off, and keeps the rest of the line", () => {
+        const show = { state: "fine", mode: "light", now: 0, mail: true } as const;
+        const drawn = (draft: StatusPage) =>
+            JSON.stringify(
+                view(
+                    {
+                        ...emptyModel(AppRoute.Status({ slug: "s" }), 0),
+                        publicState: "ready",
+                        publicPage: previewPage(saved, draft, show),
+                    },
+                    Html.inertHtml as never,
+                ),
+            );
+        const on = drawn(page);
+        for (const part of [
+            "Updated automatically.",
+            "Powered by",
+            "Wakebird",
+            "Built with Brickkit",
+        ])
+            expect(on).toContain(part);
+        const off = drawn({ ...page, showPoweredBy: false });
+        expect(off).toContain("Updated automatically.");
+        expect(off).not.toMatch(/Powered by|Wakebird|Brick/i);
     });
 
     it("can play a good day and a bad one with the page's own monitors", () => {

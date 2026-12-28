@@ -77,6 +77,7 @@ export const PendingInvitation = Schema.Struct({
     id: Schema.String,
     email: Schema.String,
     role: Schema.String,
+    expiresAt: Schema.Number,
 });
 export const Team = Schema.Struct({
     members: Schema.Array(TeamMember),
@@ -286,6 +287,7 @@ export const StatusPage = Schema.Struct({
     theme: Schema.String,
     showCertExpiry: Schema.Boolean,
     noindex: Schema.Boolean,
+    showPoweredBy: Schema.Boolean,
     locked: Schema.Boolean,
     emailUpdates: Schema.String,
     design: Schema.String,
@@ -350,6 +352,7 @@ export const PublicPage = Schema.Struct({
     description: Schema.String,
     logoUrl: Schema.String,
     footer: Schema.String,
+    showPoweredBy: Schema.Boolean,
     customCss: Schema.String,
     theme: Schema.String,
     look: Schema.Struct({

@@ -202,6 +202,7 @@ describe("Uptime Kuma: what cannot come along is named", () => {
                         show_powered_by: 0,
                     },
                     { id: 2, slug: "plain", title: "Plain", icon: "/icon.svg", show_powered_by: 1 },
+                    { id: 3, slug: "older", title: "Older" },
                 ],
                 status_page_cname: [
                     { id: 1, status_page_id: 1, domain: "a.example.com" },
@@ -220,7 +221,8 @@ describe("Uptime Kuma: what cannot come along is named", () => {
         );
         expect(warned(plan, "The logo was not copied")).toBe("Acme");
         expect(warned(plan, "A status page has one domain")).toBe("Acme (b.example.com)");
-        expect(warned(plan, "Status page settings")).toBe("Acme (hiding “Powered by”, analytics)");
+        expect(warned(plan, "Status page settings")).toBe("Acme (analytics)");
+        expect(plan.statusPages.map((p) => p.showPoweredBy)).toEqual([false, true, true]);
         expect(warned(plan, "Links from a status page")).toBe("Acme (Site 1)");
         expect(warned(plan, "Incidents posted")).toBe("Acme (1)");
         expect(warned(plan, "Groups with no imported monitor")).toBe("Acme (Old)");

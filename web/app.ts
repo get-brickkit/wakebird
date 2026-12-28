@@ -228,7 +228,7 @@ export const view = (model: Model, h: H): Document => {
                 screen === "Docs" ||
                 screen === "Doc" ||
                 screen === "Changelog" ||
-                screen === "Status" ||
+                (screen === "Status" && model.publicPage?.showPoweredBy) ||
                 screen === "Demo" ||
                 (screen === "Home" && model.session !== SESSION.SignedIn)
                     ? [builtWith(h)]

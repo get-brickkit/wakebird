@@ -34,6 +34,7 @@ export const publicStatus = uptime.action({
                 description: "",
                 logoUrl: row.logoUrl,
                 footer: row.footer,
+                showPoweredBy: row.showPoweredBy,
                 customCss: safeCss(row.customCss),
                 theme: row.theme,
                 look: lookSettings(row),

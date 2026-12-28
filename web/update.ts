@@ -854,7 +854,11 @@ export const update = (model: Model, message: Message): Result =>
         ClickedConfirmRevoke: ({ id }) =>
             mutate({ ...model, revoking: null }, "apikeys:list", "revokeKey", { id }),
         ClickedCopy: ({ id, text }) => ({
-            model: { ...model, done: withoutKey(model.done, `copy:${id}`) },
+            model: {
+                ...model,
+                done: withoutKey(model.done, `copy:${id}`),
+                errors: withError(model, `copy:${id}`, null),
+            },
             commands: [CopyText({ id, text })],
         }),
         CompletedCopy: ({ id }) => ({

@@ -118,6 +118,7 @@ export const statusPage = Brick.crud(uptime, {
         headerUrl: { read: true, create: true, update: true, schema: ImageUrl },
         showCertExpiry: { read: true, create: true, update: true },
         noindex: { read: true, create: true, update: true },
+        showPoweredBy: { read: true, create: true, update: true },
         emailUpdates: { read: true, create: true, update: true, schema: oneOf(EMAIL_UPDATES) },
         locked: { read: true },
         domain: { read: true },

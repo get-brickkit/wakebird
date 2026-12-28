@@ -107,6 +107,7 @@ export function createReadApi(queries: Queries, baseURL = "") {
             description: page.description,
             theme: page.theme,
             ...page.look,
+            showPoweredBy: page.showPoweredBy,
             emailUpdates: row.emailUpdates,
             subscribers: await run(queries.subscriberCount(row.id)),
             overall: page.overall,

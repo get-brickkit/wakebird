@@ -33,6 +33,7 @@ import {
 } from "./sso";
 import { invitation } from "./auth-schema";
 import { endInvitations } from "./invitations";
+import { inviteLink } from "../web/shared/invite";
 
 export const mcpResource = (baseURL: string) => new URL("/mcp", baseURL).href;
 
@@ -223,7 +224,7 @@ function buildAuth(options: AuthOptions) {
                     await sendMail({
                         to: email,
                         subject: `${inviter.user.name} invited you to ${organization.name} on Wakebird`,
-                        text: `${inviter.user.name} invited you to join ${organization.name}. Open this link, then sign in${sso.passwordSignIn ? " or create an account" : ""} with this email address:\n\n${baseURL}/invite/${id}\n\nIf you do not know them, ignore this email.`,
+                        text: `${inviter.user.name} invited you to join ${organization.name}. Open this link, then sign in${sso.passwordSignIn ? " or create an account" : ""} with this email address:\n\n${inviteLink(baseURL, id)}\n\nIf you do not know them, ignore this email.`,
                     });
                 },
             }),

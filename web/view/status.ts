@@ -276,25 +276,23 @@ export const ready = (
                     : h.p([], [h.a([h.Href(`/status/${slug}/rss`)], ["Subscribe with RSS"])]),
                 h.p(
                     [],
-                    [
-                        "Updated automatically. Powered by ",
-                        h.a([h.Href(model.instance?.appUrl ?? "/")], ["Wakebird"]),
-                        ", built on ",
-                        h.a(
-                            [
-                                h.Href("https://brickkit.dev"),
-                                h.Target("_blank"),
-                                h.Rel("noopener noreferrer"),
-                            ],
-                            ["Brick"],
-                        ),
-                        ".",
-                    ],
+                    ["Updated automatically.", ...(page.showPoweredBy ? credit(h, model) : [])],
                 ),
             ],
         ),
     ]);
 };
+
+const credit = (h: H, model: Model): (Html | string)[] => [
+    " Powered by ",
+    h.a([h.Href(model.instance?.appUrl ?? "/")], ["Wakebird"]),
+    ", built on ",
+    h.a(
+        [h.Href("https://brickkit.dev"), h.Target("_blank"), h.Rel("noopener noreferrer")],
+        ["Brick"],
+    ),
+    ".",
+];
 
 const marks = (h: H): Html =>
     h.ul(
@@ -353,6 +351,7 @@ export const demoPage = (now: number): PublicPage => {
         description: "Live status of the Acme Cloud website, API and dashboard.",
         logoUrl: "",
         footer: "Questions? Write to support@acme.example.",
+        showPoweredBy: true,
         customCss: "",
         theme: "auto",
         look: DEFAULT_LOOK,

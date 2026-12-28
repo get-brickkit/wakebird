@@ -31,6 +31,7 @@ export const statusPages = pgTable(
         headerUrl: text("header_url").notNull().default(""),
         showCertExpiry: boolean("show_cert_expiry").notNull().default(false),
         noindex: boolean("noindex").notNull().default(false),
+        showPoweredBy: boolean("show_powered_by").notNull().default(true),
         passwordHash: text("password_hash"),
         locked: boolean("locked").notNull().default(false),
         emailUpdates: text("email_updates").$type<EmailUpdates>().notNull().default("off"),

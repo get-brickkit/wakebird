@@ -960,8 +960,6 @@ function readKumaDb(db: Database, now: number): Plan {
                 "showing tags": isSet(p.show_tags),
                 "showing certificate expiry": isSet(p.show_certificate_expiry),
                 "showing only the last heartbeat": isSet(p.show_only_last_heartbeat),
-                "hiding “Powered by”":
-                    pick(p, "show_powered_by") !== undefined && !bool(p.show_powered_by),
                 analytics: isSet(pick(p, "analytics_id", "google_analytics_tag_id")),
                 "refresh interval": isSet(p.auto_refresh_interval, [300]),
                 "RSS title": isSet(p.rss_title),
@@ -1011,6 +1009,7 @@ function readKumaDb(db: Database, now: number): Plan {
                 customCss: losses.css(str(p.custom_css), title),
                 noindex:
                     pick(p, "search_engine_index") !== undefined && !bool(p.search_engine_index),
+                showPoweredBy: pick(p, "show_powered_by") === undefined || bool(p.show_powered_by),
                 domain: names[0],
                 groups: pageGroups,
             });

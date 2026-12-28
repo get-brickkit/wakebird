@@ -627,6 +627,19 @@ const pageForm = (h: H, model: Model, page: StatusPage): Html => {
                                 YES_NO,
                             ),
                         ),
+                        settingsRow(
+                            h,
+                            "Show Powered by Wakebird",
+                            "The line “Powered by Wakebird, built on Brick” and the “Built with Brickkit” button on the public page.",
+                            rowSelect(
+                                h,
+                                model,
+                                key("credit"),
+                                page.showPoweredBy ? "yes" : "no",
+                                "Show Powered by Wakebird",
+                                YES_NO,
+                            ),
+                        ),
                     ],
                 ),
                 textArea(h, model, key("css"), "Custom CSS", "", {

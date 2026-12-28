@@ -91,7 +91,7 @@ function kumaDb(version: 1 | 2): Uint8Array<ArrayBuffer> {
     db.run("INSERT INTO tag VALUES (1, 'env', '#059669')");
     db.run("INSERT INTO monitor_tag (monitor_id, tag_id, value) VALUES (2, 1, 'prod')");
     db.run(
-        "INSERT INTO status_page VALUES (1, 'main', 'Acme status', 'All systems', '/icon.svg', 'dark', 1, 'Thanks', 'body{color:red}', 1)",
+        "INSERT INTO status_page VALUES (1, 'main', 'Acme status', 'All systems', '/icon.svg', 'dark', 1, 'Thanks', 'body{color:red}', 0)",
     );
     db.run("INSERT INTO status_page_cname (status_page_id, domain) VALUES (1, 'status.acme.dev')");
     db.run(
@@ -725,6 +725,7 @@ describeDatabase("importing", () => {
             slug: "main",
             title: "Acme status",
             theme: "dark",
+            showPoweredBy: false,
             domain: "status.acme.dev",
         });
         expect(page.groups).toEqual([{ name: "Web", monitorIds: made.map((m: any) => m.id) }]);

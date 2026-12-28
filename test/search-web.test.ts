@@ -81,6 +81,7 @@ const statusPage = (title: string): StatusPage => ({
     theme: "auto",
     showCertExpiry: false,
     noindex: false,
+    showPoweredBy: true,
     locked: false,
     emailUpdates: "off",
     ...DEFAULT_LOOK,

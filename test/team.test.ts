@@ -58,6 +58,23 @@ describeDatabase("teams", () => {
         expect(workspace.orgs).toHaveLength(2);
     });
 
+    it("shows pending invitations to owners and admins, not to a member", async () => {
+        const { x, owner, invite, accept } = await team();
+        const [eve, ann] = [await x.signUp("eve@example.com"), await x.signUp("ann@example.com")];
+        await accept(eve, "member");
+        await accept(ann, "admin");
+        const sent = await invite(owner, "new@example.com", "member");
+        const { id } = (await sent.json()) as { id: string };
+        const org = `organizationId=${owner.orgId}`;
+        const read = async (who: Account, path: string) =>
+            (await who.raw(`/api/auth/organization/${path}?${org}`)).text();
+        for (const path of ["get-full-organization", "list-invitations"]) {
+            expect(await read(owner, path)).toContain(id);
+            expect(await read(ann, path)).toContain(id);
+            expect(await read(eve, path)).not.toContain(id);
+        }
+    });
+
     it("lets a member create, edit, delete and post incident updates, whoever made the row", async () => {
         const { x, owner, accept } = await team();
         const eve = await x.signUp("eve@example.com");
