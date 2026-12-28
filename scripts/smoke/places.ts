@@ -131,7 +131,7 @@ export async function compiled(databaseUrl: string, builds: string[]): Promise<P
         const missing = ["drizzle", "dist"].filter((name) => !existsSync(join(root, name)));
         if (missing.length > 0)
             throw new Error(
-                `${file} needs ${missing.join("/ and ")}/ in ${root}. Build into the checkout: brick build --outdir .tmp-build`,
+                `${file} needs ${missing.join("/ and ")}/ in ${root}. Build into the checkout: bun run build && node_modules/.bin/brick build --outdir .tmp-build`,
             );
     }
     const name = new URL(databaseUrl).pathname.slice(1);
