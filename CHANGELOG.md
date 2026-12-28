@@ -8,8 +8,6 @@ wakebird.dev/changelog is made from this file, without the unreleased text.
 
 ## Unreleased
 
-## Unreleased
-
 **Wakebird learned when to stop knocking, and when to walk in with everybody at once.**
 
 ### 🚪 Knock, knock. Knock, knock. Knock, knock.
