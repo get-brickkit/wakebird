@@ -127,6 +127,7 @@ export const Message = defineMessageUnion({
     ToggledSidebar: {},
     /** Changes nothing: a Command needs a Message to report. */
     SavedSidebar: {},
+    ReplayedEarlyClicks: {},
     SetNav: { open: Schema.Boolean },
     /** `policy`: the document came with the policy of a status page. */
     LoadedInstance: { instance: Instance, policy: Schema.Boolean },

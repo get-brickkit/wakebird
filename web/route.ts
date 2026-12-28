@@ -39,6 +39,8 @@ export const AppRoute = defineRouteUnion({
     NotFound: { path: Schema.String },
     /** No address leads here: a status page that came without its policy, and could not be opened with it. */
     Unshown: {},
+    /** Nor here: the page needs a server, and this is the static site. */
+    NoServer: {},
 });
 export type AppRoute = typeof AppRoute.Type;
 

@@ -83,6 +83,7 @@ import { AppRoute, needsAccount, placeOf, settingsTab, urlToRoute } from "./rout
 import { ssoError } from "./view/sso";
 import { fillList, searchUpdate } from "./search";
 import { emptySearch } from "./search-model";
+import { STATIC_SITE, staticRoute } from "./static-site";
 import { SERVER_LOCATION } from "./shared/locations";
 
 type Result = Update.Return<Model, Message>;
@@ -392,7 +393,10 @@ const testing = (model: Model, id: string): Model => ({
 export const update = (model: Model, message: Message): Result =>
     Message.match<Result>(message, {
         ChangedUrl: ({ url }) => {
-            const route = urlToRoute(url);
+            const route =
+                model.instance?.edition === STATIC_SITE.edition
+                    ? staticRoute(url)
+                    : urlToRoute(url);
             const { opening } = model.search;
             const next: Model = {
                 ...withoutLook(model),
@@ -884,6 +888,7 @@ export const update = (model: Model, message: Message): Result =>
             commands: [SaveSidebar({ collapsed: !model.collapsed })],
         }),
         SavedSidebar: () => ({ model }),
+        ReplayedEarlyClicks: () => ({ model }),
         SetNav: ({ open }) => ({ model: { ...model, navOpen: open } }),
         LoadedTeam: ({ team }) => ({
             model: { ...model, team, errors: withError(model, "team", null) },

@@ -1199,6 +1199,10 @@ ui-dialog-backdrop {
 ui-dialog {
     display: contents;
 }
+/* The static site shows its pages before the app runs. Until then a closed dialog does not hide itself. */
+ui-dialog:not(:defined) {
+    display: none;
+}
 ui-dialog-content.dialog {
     position: fixed;
     inset: 0;

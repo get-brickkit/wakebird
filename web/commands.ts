@@ -7,6 +7,7 @@ import { Message } from "./model";
 import { styleNonce } from "./nonce";
 import { arrived, sendOn } from "./send-on";
 import { copyText } from "./browser";
+import { replayEarlyClicks } from "./early-clicks";
 import { ApiKey, Passkey, type Channel } from "./schemas";
 
 export const api = () => createBrickClient({ baseUrl: location.origin, contract });
@@ -934,6 +935,14 @@ export const ScrollTo = Command.define("ScrollTo", {
 
 export const scrollToHash = (url: { hash: Option.Option<string> }) =>
     Option.match(url.hash, { onNone: () => [], onSome: (id) => [ScrollTo({ id })] });
+
+export const ReplayEarlyClicks = Command.define("ReplayEarlyClicks", {
+    messages: [Message.ReplayedEarlyClicks],
+    execute: Effect.sync(() => {
+        replayEarlyClicks();
+        return Message.ReplayedEarlyClicks();
+    }),
+});
 
 export const Replace = Command.define("Replace", {
     args: { href: Schema.String },
