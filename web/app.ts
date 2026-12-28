@@ -20,6 +20,7 @@ import { emptyModel, screenOf, update } from "./update";
 import { maintenance, notifications, statusPageEditor, statusPages } from "./view/admin";
 import { home, monitor } from "./view/dashboard";
 import { settingsPage } from "./view/settings";
+import { STATIC_SITE, staticRoute } from "./static-site";
 import { builtWith } from "./view/built-with";
 import { changelog } from "./view/changelog";
 import { DEPLOY_PREFIX, SELF_HOST_SLUG, guide, guideIndex } from "./view/guides";
@@ -30,6 +31,7 @@ import {
     forgotPassword,
     landing,
     loading,
+    noServer,
     notFound,
     unshown,
     resetPassword,
@@ -73,6 +75,16 @@ export const init: Runtime.RoutingApplicationInit<Model, Message> = (url) => {
         ],
     };
 };
+
+/** Everything is known from the start, so the first draw is the page and no request is made. */
+export const initStaticSite: typeof init = (url) => ({
+    model: {
+        ...emptyModel(staticRoute(url), Date.now()),
+        session: SESSION.SignedOut,
+        instance: STATIC_SITE,
+    },
+    commands: scrollToHash(url),
+});
 
 export const refreshEvery = (model: Model): number =>
     model.route._tag === "Status" ? 30_000 : model.session === SESSION.SignedIn ? 10_000 : 0;
@@ -151,6 +163,7 @@ const TITLES: Record<ReturnType<typeof screenOf>, string | null> = {
     Preview: "Preview",
     NotFound: "Page not found",
     Unshown: "Status page",
+    NoServer: "Not on this site",
     Home: "Monitors",
     Monitor: "Monitor",
     Notifications: "Notifications",
@@ -300,6 +313,8 @@ function body(model: Model, h: H, screen: ReturnType<typeof screenOf>) {
             return notFound(h, model.route._tag === "NotFound" ? model.route.path : "");
         case "Unshown":
             return unshown(h);
+        case "NoServer":
+            return noServer(h);
         case "Landing":
             return landing(h, model);
         case "Home":

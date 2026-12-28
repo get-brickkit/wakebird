@@ -1,0 +1,42 @@
+import { AppRoute, urlToRoute } from "./route";
+import type { Instance } from "./schemas";
+import type { Url } from "foldkit/url";
+
+/**
+ * wakebird.dev is this app as plain files, with no Wakebird server behind it. site/pages.ts puts this mark in
+ * each of its HTML files. A server that people run never sends it, and there nothing here applies.
+ */
+export const STATIC_SITE_MARK = `<meta name="wakebird-static-site" />`;
+
+export const onStaticSite = (): boolean =>
+    globalThis.document?.querySelector('meta[name="wakebird-static-site"]') != null;
+
+/** What there is to know about the server when there is none, so that nothing waits for an answer. */
+export const STATIC_SITE = {
+    edition: "static-site",
+    signUpOpen: false,
+    setupNeeded: false,
+    appUrl: "/",
+    domainSlug: null,
+    passwordSignIn: true,
+    agentSignIn: false,
+    providers: [],
+} as const satisfies typeof Instance.Type;
+
+const PUBLIC: ReadonlySet<AppRoute["_tag"]> = new Set([
+    "Home",
+    "Landing",
+    "Demo",
+    "Changelog",
+    "Guides",
+    "Guide",
+    "Docs",
+    "Doc",
+    "NotFound",
+]);
+
+/** Every other page needs a server: signing in, a monitor, a status page. */
+export const staticRoute = (url: Url): AppRoute => {
+    const route = urlToRoute(url);
+    return PUBLIC.has(route._tag) ? route : AppRoute.NoServer();
+};

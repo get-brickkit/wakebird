@@ -2,10 +2,11 @@ import "@ui-sdk/web/dialog";
 import "@ui-sdk/web/menu";
 import "@ui-sdk/web/select";
 import { Runtime } from "foldkit";
-import { Message, Model, init, subscriptions, update, view } from "./app";
+import { Message, Model, init, initStaticSite, subscriptions, update, view } from "./app";
 import { copyText } from "./browser";
 import { installDitherSheet } from "./dither";
 import { styleNonce } from "./nonce";
+import { onStaticSite } from "./static-site";
 
 installDitherSheet(styleNonce());
 
@@ -26,7 +27,7 @@ document.addEventListener("click", (event) => {
 Runtime.run(
     Runtime.makeApplication({
         Model,
-        init,
+        init: onStaticSite() ? initStaticSite : init,
         update,
         view,
         subscriptions,

@@ -1208,3 +1208,11 @@ export const unshown = (h: H): Html =>
         "The proxy in front of it hides the address you opened. If the page is yours, let the proxy pass the original Host header.",
         link(h, "/docs/configuration#behind-a-proxy", 'Read "Behind a proxy"', "btn primary"),
     );
+
+export const noServer = (h: H): Html =>
+    message(
+        h,
+        "This page is not on this site",
+        "Signing in, monitors and status pages are on the server where Wakebird runs. This site only tells you about it. Open the page on your own server, or set one up.",
+        link(h, "/guides/self-hosting", "Self-host it", "btn primary"),
+    );

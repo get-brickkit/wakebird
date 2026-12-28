@@ -7,6 +7,7 @@ import { DOCS } from "../web/docs";
 import { GUIDES } from "../web/guides";
 import { renderMarkdown } from "../web/markdown";
 import { CHANNEL_KINDS } from "../web/shared/channel-kinds";
+import { STATIC_SITE_MARK } from "../web/static-site";
 
 const ORIGIN = "https://wakebird.dev";
 const FEED = "/changelog.xml";
@@ -71,7 +72,8 @@ for (const { path, title, description } of pages) {
     const t = Bun.escapeHTML(title);
     const d = Bun.escapeHTML(description);
     const url = `${ORIGIN}${path}`;
-    const head = `<link rel="canonical" href="${url}" />
+    const head = `${STATIC_SITE_MARK}
+    <link rel="canonical" href="${url}" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Wakebird" />
     <meta property="og:title" content="${t}" />
