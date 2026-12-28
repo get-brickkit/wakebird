@@ -15,7 +15,7 @@ import {
     type ModelType,
 } from "../web/app";
 import { DOCS } from "../web/docs";
-import { KEEP_EARLY_CLICKS, replayEarlyClicks } from "../web/early-clicks";
+import { EARLY_CLICKS_SCRIPT, KEEP_EARLY_CLICKS, replayEarlyClicks } from "../web/early-clicks";
 import { ANALYTICS, NO_NONCE, STATIC_SITE_MARK, onStaticSite } from "../web/static-site";
 
 const ROOT = join(import.meta.dir, "..");
@@ -164,8 +164,7 @@ describe("a click before the app runs", () => {
     it("is made once for each button when the app is ready, and later ones are left alone", () => {
         const page = {} as any;
         let listen = (_event: unknown) => {};
-        const script = KEEP_EARLY_CLICKS.replace(/<\/?script>/g, "");
-        new Function("globalThis", "addEventListener", script)(
+        new Function("globalThis", "addEventListener", EARLY_CLICKS_SCRIPT)(
             page,
             (_type: string, listener: typeof listen) => (listen = listener),
         );

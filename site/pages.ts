@@ -10,7 +10,7 @@ import { RELEASES } from "../web/changelog";
 import { DEPLOYS } from "../web/deploy";
 import { ditherSheet } from "../web/dither";
 import { DOCS } from "../web/docs";
-import { KEEP_EARLY_CLICKS } from "../web/early-clicks";
+import { EARLY_CLICKS_SCRIPT, KEEP_EARLY_CLICKS } from "../web/early-clicks";
 import { GUIDES } from "../web/guides";
 import { renderMarkdown } from "../web/markdown";
 import { CHANNEL_KINDS } from "../web/shared/channel-kinds";
@@ -103,7 +103,7 @@ await Bun.write("dist/_redirects", "/home / 301\n");
 await Bun.write(
     "dist/_headers",
     `/*\n  Content-Security-Policy: ${sitePolicy({
-        scripts: [KEEP_EARLY_CLICKS.replace(/<\/?script>/g, "")],
+        scripts: [EARLY_CLICKS_SCRIPT],
         styles: [DITHER],
         analytics: new URL(ANALYTICS).origin,
     })}\n`,
