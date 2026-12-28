@@ -106,7 +106,9 @@ const alertsBanner = (h: H, model: Model): Html => {
                           : locations.length === 0
                             ? `${total} channels could not deliver an alert`
                             : channels.length === 0
-                              ? `Not every owner got the mails about ${total} locations`
+                              ? locations.some((l) => l.lastFailure?.partly)
+                                  ? `Not every owner got the mails about ${total} locations`
+                                  : `The mails to the owners about ${total} locations were not delivered`
                               : `Not every alert was delivered: ${count(channels.length, "channel")} and ${count(locations.length, "location")}`,
                 ],
             ),

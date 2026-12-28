@@ -350,6 +350,9 @@ describe("a failed alert in the app", () => {
         expect(one).toContain("the owners about the location “Place b” was not delivered");
         expect(one).toContain("/settings/locations#location-b");
         expect(all([], [place("a", old), place("b", old)])).toContain(
+            "The mails to the owners about 2 locations were not delivered",
+        );
+        expect(all([], [place("a", old), place("b", { ...old, partly: true })])).toContain(
             "Not every owner got the mails about 2 locations",
         );
         const both = all([channel("a", old)], [place("b", old)]);
