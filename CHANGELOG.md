@@ -8,7 +8,8 @@ wakebird.dev/changelog is made from this file, without the unreleased text.
 
 ## Unreleased
 
-**Links now land where they point, and the dashboard has stopped posing for other people's frames.**
+**Wakebird learned to keep a secret, links now land where they point, and the dashboard has stopped posing for other
+people's frames.**
 
 ### 🕵️ See who has your keys, and take them back
 
@@ -46,12 +47,55 @@ server only, and no other site can show your dashboard in a frame.
 - **The editor's preview shows a logo from any https address,** also one that visitors will not see because it redirects
   to another host. Look at the public page after you change it.
 
+### 🤫 Maintenance that is nobody's business
+
+Every maintenance window went up on your status page with its title and times, so "Replace the stolen firewall" was
+news for everybody. The other choice was no window, and an alert at 3 in the morning.
+
+Now a window has the setting **Show on status pages**. Set it to No, and the window is private: your monitors stay
+quiet, your team sees the window everywhere, marked as private, and visitors see no title, no times and no word of
+maintenance. That goes for the page, your own domain, the feed, badges and mails to subscribers. Your existing windows
+stay public. You can switch a window in its menu in Maintenance, and the API knows it as `showOnStatusPages`.
+
+- **What visitors see of a monitor in a private window:** what the last check saw. If it answers, it is "Operational".
+  If it fails, it is "Unknown", which gives no reason and does not count as down. An outage that was already on the page
+  when the window began stays there until a check succeeds. If the monitor fails again in the same window, that outage
+  is back, with the time when it first began.
+- **It is one setting for the window,** not one for each status page.
+- **The API and MCP answers for your team have private windows too,** with `showOnStatusPages` false. If you show those
+  answers to others, leave these windows out.
+
+### 🤷 "No data" is now "Unknown"
+
+When a provider's status page could not be read, your page said "No data". It now says "Unknown", the same word as
+above, and the page's headline says that the state of some systems is not known.
+
+### ⏱️ The minutes after maintenance
+
+After a maintenance window, public or private, your status page went back to what it knew before the window, until the
+next check. So a monitor that failed was "Operational", and an outage that was over was back, for up to a day with a
+daily check. Now the last check in the window decides until the next one: "Operational" if it succeeded, "Unknown" if it
+failed, or still the outage if your page had one before the window. Badges and the feed follow.
+
+### 🧳 Secret windows come along when you move in
+
+A maintenance window from Uptime Kuma or Checkmate that was not public stayed behind, and your monitors alerted during
+the work. Now it comes along with Show on status pages off, and the preview names it. A window that no page showed
+is private too, even if its monitors are on no page yet. If Uptime Kuma showed a window on some of the pages with its
+monitors but not on all, it is on none of them here, until you switch it on.
+
 ### Before you upgrade
+
+The first start adds one column to the database, and that does not rewrite the table.
 
 - **Do you show the dashboard in a frame,** such as in Home Assistant or on a start page? That stops working. Link to it,
   or embed a status page: those still work in a frame on any site.
 - **Do you embed a status page at its own domain,** and does your proxy send Wakebird's own host name instead of that
   domain? Then embed `/status/<slug>`, or let the proxy pass the original `Host` header.
+- **If you go back to 0.2.5 later, your private windows become public.** 0.2.5 does not know the setting: it shows
+  visitors the title and times of each private window that is running or still to come, on every status page with one
+  of its monitors. Before you go back, switch these windows off or delete them, and pause their monitors if you do not
+  want alerts. The setting is kept, so the windows are private again when you return to this version.
 
 ## 0.2.5 (2026-12-28)
 

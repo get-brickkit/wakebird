@@ -144,7 +144,7 @@ Wakebird finds out by itself what the page is made with, and reads three kinds: 
 
 - **Components.** Choose the parts you depend on, and the rest of the page does not count. With none chosen, the monitor follows the whole page and is down when any part of it has an outage. The page of a large provider with hundreds of locations nearly always has one, so choose there. Instatus and Wakebird pages do not say which components an incident is about, so the reason of a chosen component has no incident title.
 - **Once a minute at most.** Wakebird asks a page once a minute, also when the last answer was an error, when several monitors of your team follow it or their interval is shorter. A retry waits for the next answer. Instatus needs two requests for one answer. With the default of 1 retry, you hear about an outage a minute after it is first seen. Set retries to 0 to hear at once.
-- **When the page cannot be read**, that is not an outage of the service. After the retries the monitor shows "No answer" and sends a notice titled \`[NO ANSWER]\`, with the reason "Cannot read the status page". It counts as down in your dashboard, but not in the uptime figures, and your own status page shows "No data" and mails nobody. The same happens when a component you chose is no longer listed, or has a state Wakebird does not know. If the page comes back with an outage, you get a "down" notice then. A page that goes silent during an outage it reported changes nothing: the monitor stays down, with the outage "as last reported". After 24 hours without a page that can be read, that turns into "No answer".
+- **When the page cannot be read**, that is not an outage of the service. After the retries the monitor shows "No answer" and sends a notice titled \`[NO ANSWER]\`, with the reason "Cannot read the status page". It counts as down in your dashboard, but not in the uptime figures, and your own status page shows "Unknown" and mails nobody. The same happens when a component you chose is no longer listed, or has a state Wakebird does not know. If the page comes back with an outage, you get a "down" notice then. A page that goes silent during an outage it reported changes nothing: the monitor stays down, with the outage "as last reported". After 24 hours without a page that can be read, that turns into "No answer".
 - **A paused monitor on a Wakebird page counts as up**, and so does one that waits for its first check. If the provider pauses a monitor during an outage, yours reports a recovery.
 - **Limits.** An answer may be 2 MB. The address rules below apply, also after a redirect. The response time is that of the status page, not of the service.
 
@@ -423,7 +423,25 @@ Open Maintenance to plan downtime. While a window is active for a monitor:
 - the checks are left out of uptime, and
 - the monitor shows as "maintenance".
 
-A public status page announces the window while it runs, or the next one.
+A public status page announces the window, with its title and times, while it runs, or the next one.
+
+### Private windows
+
+Set **Show on status pages** to No when visitors should not know of the window. Choose it when you schedule the window, or change it later in the window's menu in Maintenance. In the API it is \`showOnStatusPages\`, true by default. It is one setting for the window, not one for each status page.
+
+A private window works like any other for your team: no incident, no alert, and the checks are left out of uptime. Everyone in the team sees it, marked as private. Visitors see no title, no times and no word of maintenance: not on the page, on its own domain, in its feed, on badges or in mails to subscribers.
+
+For a monitor in a private window, visitors see what the last check saw:
+
+| The last check | Visitors see |
+| --- | --- |
+| Succeeded | Operational |
+| Failed, and the monitor was not down before the window | Unknown. That does not count as down, and the page does not say why |
+| Failed, and the monitor was already down when the window began | Outage, as before the window |
+
+"Unknown" is also what visitors see when a provider's status page cannot be read. The page does not say "Operational" about something that fails. If you want visitors to know that the work is planned, make the window public.
+
+If a monitor is in a public and a private window at the same time, visitors see the public one.
 
 ### Kinds of window
 
@@ -458,7 +476,7 @@ A status page is public at \`/status/<slug>\` and needs no account. The slug is 
 - 90 days of daily uptime,
 - active incidents,
 - your own posts (title, body, severity, resolved), and
-- maintenance windows, now or next.
+- maintenance windows, now or next, except [private ones](/docs/incidents#private-windows).
 
 It never shows ids, addresses, hosts, error text, channels or accounts. Only names, states, uptime figures and the titles you wrote.
 
@@ -614,7 +632,7 @@ A monitor has badges only after you turn them on, from its page. That gives it a
 | Uptime | \`/badge/<token>/uptime/24h.svg\`, also \`7d\` and \`30d\` |
 | Response time | \`/badge/<token>/response-time.svg\` (average of the last 24 hours) |
 
-Add \`?label=\` to change the left text. The default is the monitor's name, which anyone with the address then sees. A status badge reads up, down, maintenance, paused, pending, unknown when a provider's status page cannot be read, or not checked when every [location](/docs/locations) of the monitor is silent. The monitor's page has ready Markdown and HTML for each. An Alertmanager monitor has no response time badge.
+Add \`?label=\` to change the left text. The default is the monitor's name, which anyone with the address then sees. A status badge reads up, down, maintenance, paused, pending, unknown when a provider's status page cannot be read or the monitor fails in a [private maintenance window](/docs/incidents#private-windows), or not checked when every [location](/docs/locations) of the monitor is silent. The monitor's page has ready Markdown and HTML for each. An Alertmanager monitor has no response time badge.
 
 Badges are plain SVG, cached for 60 seconds. The \`/badge\` route is not rate limited, so if you expose it to abuse, add limits at your proxy.`,
     },
@@ -856,11 +874,11 @@ Every answer is JSON and times are ISO 8601. A missing, wrong, revoked or expire
 
 | Endpoint | Returns |
 | --- | --- |
-| \`GET /api/v1/monitors\` | Every monitor: \`id\`, \`name\`, \`type\`, \`target\`, \`state\` (\`up\`, \`down\`, \`pending\`), \`paused\`, \`maintenance\`, \`uptime24h\`, \`uptime30d\`, \`avgResponseMs\`, \`lastCheck\`. The target has credentials and query removed. With [locations](/docs/locations) also \`locationIds\`, \`locationRule\` and \`checked\` (false: nothing checks it and its state is old) and \`decided\` (false: too few locations answered the last time to change its state) and \`broken\` (each \`location\` where the check itself crashed the last time, and \`at\`) |
+| \`GET /api/v1/monitors\` | Every monitor: \`id\`, \`name\`, \`type\`, \`target\`, \`state\` (\`up\`, \`down\`, \`pending\`), \`paused\`, \`maintenance\`, \`privateMaintenance\` (true: status pages do not show that maintenance), \`uptime24h\`, \`uptime30d\`, \`avgResponseMs\`, \`lastCheck\`. The target has credentials and query removed. With [locations](/docs/locations) also \`locationIds\`, \`locationRule\` and \`checked\` (false: nothing checks it and its state is old) and \`decided\` (false: too few locations answered the last time to change its state) and \`broken\` (each \`location\` where the check itself crashed the last time, and \`at\`) |
 | \`GET /api/v1/monitors/:id\` | The same, plus \`recentChecks\` (the last 50), \`responseTimes\` (24 hours in 10 minute buckets), \`dailyUptime\` (30 days) and recent \`incidents\`. A certificate monitor adds \`ignoreTls\` and, in \`lastCheck\`, \`certificateNote\`: why a browser would refuse the certificate, empty when it would not, null when no certificate was read or only its end date was checked (in the list too). A monitor of a provider's status page adds \`components\` (names, empty for the whole page) and \`degradedIsDown\` (in the list too). An Alertmanager monitor adds \`matchers\`, \`alertExpiryHours\` and \`lastCallAt\` (in the list too), and has \`responseTimes\` empty and no response time figures. For HTTP(S), \`lastCheck.timing\` and \`avgTiming\` (24 hour average, of the checks named by \`avgTimingOf\`: \`successful\` or \`failed\`) give \`dnsMs\`, \`connectMs\`, \`tlsMs\`, \`waitMs\` and \`downloadMs\`. With locations, \`locations\` has the last check of each |
 | \`GET /api/v1/locations\` | Where monitors can be checked from: \`id\`, \`name\`, \`builtin\` (the server itself), \`status\` (\`online\`, \`offline\`, \`waiting\` for its first call, \`upgrade\`) \`lastSeenAt\` and \`lastFailure\` (the last mail to the owners about it that did not arrive, or null). Never a token |
 | \`GET /api/v1/incidents?state=open\\|all&since=<ISO time>\` | Incidents, newest first, at most 100. \`since\` keeps those that began or ended at or after it |
-| \`GET /api/v1/status-pages\` | Your status pages, with their theme and look, overall status, monitors by group, open incidents, maintenance, posts, \`showPoweredBy\`, \`emailUpdates\` and the number of confirmed email \`subscribers\` |`,
+| \`GET /api/v1/status-pages\` | Your status pages, with their theme and look, overall status, monitors by group, open incidents, maintenance (with \`showOnStatusPages\`: false is a [private window](/docs/incidents#private-windows), so do not publish it), posts, \`showPoweredBy\`, \`emailUpdates\` and the number of confirmed email \`subscribers\` |`,
     },
     {
         slug: "mcp",
@@ -923,8 +941,8 @@ All tools answer JSON text.
 | \`list_monitors\` | none | State, uptime and last check of every monitor. A good first call |
 | \`get_monitor\` | \`id\` | One monitor with its recent checks, response times, daily uptime and incidents, and where the time of an HTTP check goes. An Alertmanager monitor shows its matchers, expiry and last call instead of response times |
 | \`list_incidents\` | \`state\` (\`open\` or \`all\`), \`since\` (ISO time) | Incidents, newest first |
-| \`get_status_page\` | \`slug\` | One of your status pages, as a visitor sees it, with \`showPoweredBy\`, \`emailUpdates\` and the number of email \`subscribers\` |
-| \`recent_changes\` | \`since\` (ISO time) | Monitors going down or up and maintenance starting or ending since a time, newest first. Poll it with the time of your last call |
+| \`get_status_page\` | \`slug\` | One of your status pages with its states as a visitor sees them, and all its maintenance windows: \`showOnStatusPages\` is false for one that visitors do not see. Also \`showPoweredBy\`, \`emailUpdates\` and the number of email \`subscribers\` |
+| \`recent_changes\` | \`since\` (ISO time) | Monitors going down or up and maintenance starting or ending since a time, newest first. Maintenance has \`showOnStatusPages\`. Poll it with the time of your last call |
 | \`list_channels\` | none | Channels with their settings and \`lastFailure\`, the last alert that the channel could not deliver. Secrets show only as a hint |
 | \`list_locations\` | none | Where monitors can be checked from, whether each is online, and \`lastFailure\`, the last mail to the owners about it that did not arrive. Locations are added in the app, because that shows a token |
 
@@ -985,9 +1003,11 @@ Check these two lists before you import. They stand above the monitors:
 
 An entry that cannot be read is left out by name, and the rest is imported.
 
-A maintenance window is left out when it would become public. Wakebird shows a window, with its title and times, on every status page that has one of its monitors. Uptime Kuma shows it only on the pages you chose, and Checkmate on none. **Your monitors will alert during this maintenance.** Add the window yourself if visitors may see its title, or pause the monitors for that time.
+A maintenance window comes along as [private](/docs/incidents#private-windows) when it would otherwise become public. Wakebird shows a window on every status page that has one of its monitors, or on none. Uptime Kuma shows it only on the pages you chose, and Checkmate on none. So a window that Uptime Kuma showed on some of these pages, but not on all, is on none of them in Wakebird. The plan names these windows, and you can make one public later.
 
-A line of a status page is left out when visitors would see something of a monitor that is already there: another name, or its maintenance. The rest of the page is imported.
+A window that Wakebird cannot repeat in the same way is left out. **Your monitors will alert during this maintenance.** Add a window yourself, or pause the monitors for that time.
+
+A line of a status page is left out when visitors would see something of a monitor that is already there: another name, or its public maintenance. The rest of the page is imported.
 
 ## If you import a second time
 
@@ -1002,7 +1022,7 @@ You may have changed a monitor since the last import. Then the plan names it:
 
 ## If you imported with 0.2.1 or older
 
-**Look at your status pages first.** The import made pages public that were not published in Uptime Kuma or Checkmate, and did not say so. Anyone with the address can open them. Delete each page that was not public before, or give it a password. A status page also shows the maintenance windows of its monitors, with title and times, even if the old tool did not show them. Delete the windows that visitors must not see.
+**Look at your status pages first.** The import made pages public that were not published in Uptime Kuma or Checkmate, and did not say so. Anyone with the address can open them. Delete each page that was not public before, or give it a password. A status page also shows the maintenance windows of its monitors, with title and times, even if the old tool did not show them. Set Show on status pages to No for the windows that visitors must not see.
 
 **Then look for missing monitors.** The import from Uptime Kuma stopped at the first DNS monitor for a CAA, SRV, PTR or SOA record. The monitors after it, and with \`kuma.db\` also their places on status pages and in maintenance windows, are missing. The plan did not say so.
 
@@ -1013,7 +1033,7 @@ To add them, press Import now. Monitors and channels that are already there are 
 Delete what is there twice:
 
 - **Push monitors:** keep the old one, which your job already calls, and delete the new one.
-- **Maintenance:** keep the new window. Add the old push monitors you kept to it, and delete the old window. If the new window was left out because it would become public, keep the old one only if visitors may see it.
+- **Maintenance:** keep the new window. Add the old push monitors you kept to it, and delete the old window. If the new window is private and the old one is not, that is because it was not public before.
 - **Status pages:** the old page keeps its address and its domain. Add the missing monitors to it, and delete the new page.
 
 ## What the report says
@@ -1200,7 +1220,7 @@ A sign-in provider is linked to an account only on an email address the provider
 
 ## What a public page shows
 
-A status page is open to anyone with its address. It shows names, states, uptime figures, incident and maintenance titles, and the posts you write. It never shows ids, addresses, hosts, error text, channels or accounts.
+A status page is open to anyone with its address. It shows names, states, uptime figures, incident titles, the titles and times of maintenance windows that are not [private](/docs/incidents#private-windows), and the posts you write. It never shows ids, addresses, hosts, error text, channels or accounts.
 
 ## Which addresses the server connects to
 
