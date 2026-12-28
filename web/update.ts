@@ -1,6 +1,6 @@
 import { Option } from "effect";
 import type { Update } from "foldkit";
-import { isAdmin, Message, SESSION, type Model } from "./model";
+import { isAdmin, Message, OUTAGE, SESSION, type Model } from "./model";
 import {
     AddLocation,
     AddPasskey,
@@ -23,7 +23,9 @@ import {
     LoadChannels,
     LoadLocations,
     LoadSmtp,
+    LoadInstance,
     LoadMonitors,
+    LoadSession,
     LoadOAuthClient,
     LoadAgents,
     LoadPasskeys,
@@ -96,6 +98,11 @@ const withError = (m: Model, scope: string, error: string | null): Model["errors
     const { [scope]: _dropped, ...rest } = m.errors;
     return error === null ? rest : { ...rest, [scope]: error };
 };
+
+/** What the page asks for by itself, and asks for again when the server has its database back. */
+const LOADS = new Set(["session", "instance", "overview"]);
+
+const missing = (model: Model) => (model.instance === null ? [LoadInstance()] : []);
 
 const withoutKey = (record: Readonly<Record<string, string>>, key: string) => {
     const { [key]: _dropped, ...rest } = record;
@@ -265,7 +272,12 @@ const signedOut = (model: Model): Model => ({
     // About the server, not the person: the sign-in page waits for the server unless this says it did not answer,
     // and the setup link is checked while the session loads.
     errors: Object.fromEntries(
-        Object.entries(model.errors).filter(([key]) => key === "instance" || key === "form:setup"),
+        Object.entries(model.errors).filter(
+            ([key]) =>
+                key === "instance" ||
+                key === "form:setup" ||
+                (key === OUTAGE && model.instance === null),
+        ),
     ),
     claimed: false,
 });
@@ -502,6 +514,14 @@ export const update = (model: Model, message: Message): Result =>
             const next = { ...model, now };
             if (model.route._tag === "Status")
                 return { model: next, commands: [LoadPublic({ slug: model.route.slug })] };
+            if (model.errors[OUTAGE] !== undefined && model.session !== SESSION.SignedIn)
+                return {
+                    model: next,
+                    commands: [
+                        ...(model.session === SESSION.Loading ? [LoadSession()] : []),
+                        ...missing(model),
+                    ],
+                };
             if (model.session !== SESSION.SignedIn) return { model: next };
             return {
                 model: next,
@@ -574,11 +594,16 @@ export const update = (model: Model, message: Message): Result =>
         }),
         LoadedInstance: ({ instance, policy }) => {
             const { domainSlug: slug } = instance;
+            // Signed in, the monitors say that it is over. While the session loads, that is still asked for.
+            const now =
+                model.session === SESSION.SignedOut
+                    ? { ...model, errors: withError(model, OUTAGE, null) }
+                    : model;
             if (slug !== null && model.route._tag === "Home")
                 return policy
                     ? {
                           model: {
-                              ...model,
+                              ...now,
                               instance,
                               route: AppRoute.Status({ slug }),
                               publicState: "loading",
@@ -586,10 +611,10 @@ export const update = (model: Model, message: Message): Result =>
                           commands: [LoadPublic({ slug })],
                       }
                     : // Behind a proxy that hides the domain, the server sends the root without a policy. This address has it.
-                      { model: { ...model, instance }, commands: [SendOn({ slug })] };
+                      { model: { ...now, instance }, commands: [SendOn({ slug })] };
             return model.route._tag === "Setup" && !instance.setupNeeded
-                ? { model: { ...model, instance }, commands: [Replace({ href: "/signin" })] }
-                : fillList({ ...model, instance });
+                ? { model: { ...now, instance }, commands: [Replace({ href: "/signin" })] }
+                : fillList({ ...now, instance });
         },
         CheckedSetupLink: ({ works }) => ({
             model: {
@@ -1087,13 +1112,21 @@ export const update = (model: Model, message: Message): Result =>
                 : { model: { ...model, errors: withError(model, "form:signup", built.error) } };
         },
 
-        LoadedMonitors: ({ monitors }) =>
-            fillList({
-                ...model,
-                monitors,
-                monitorsLoaded: true,
-                errors: withError(model, "overview", null),
-            }),
+        LoadedMonitors: ({ monitors }) => {
+            const { [OUTAGE]: outage, overview: _dropped, ...errors } = model.errors;
+            const loaded = fillList({ ...model, monitors, monitorsLoaded: true, errors });
+            // What could not be loaded meanwhile is asked for again.
+            return outage === undefined
+                ? loaded
+                : {
+                      ...loaded,
+                      commands: [
+                          ...(loaded.commands ?? []),
+                          ...missing(model),
+                          ...reload(loaded.model),
+                      ],
+                  };
+        },
         LoadedDetail: ({ id, detail }) =>
             model.route._tag === "Monitor" && model.route.id === id
                 ? {
@@ -1115,22 +1148,25 @@ export const update = (model: Model, message: Message): Result =>
                 adminLoaded: true,
                 errors: withError(model, "admin", null),
             }),
-        FailedRequest: ({ scope, error, unauthorized, change }) =>
+        FailedRequest: ({ scope, error, unauthorized, change, outage }) =>
             unauthorized
                 ? sessionEnded(model, change === true)
-                : {
-                      model: {
-                          ...model,
-                          session:
-                              scope === "session" && model.session === SESSION.Loading
-                                  ? SESSION.SignedOut
-                                  : model.session,
-                          busy: same(model.busy, scope),
-                          errors: withError(model, scope, error),
-                      },
-                      // The form may be refused for a change someone else made: opened again, it shows that.
-                      commands: scope === "form:settings" ? [LoadMonitors()] : [],
-                  },
+                : outage && LOADS.has(scope)
+                  ? // Nobody is signed out for it: the page waits, and goes on where it was.
+                    { model: { ...model, errors: withError(model, OUTAGE, error) } }
+                  : {
+                        model: {
+                            ...model,
+                            session:
+                                scope === "session" && model.session === SESSION.Loading
+                                    ? SESSION.SignedOut
+                                    : model.session,
+                            busy: same(model.busy, scope),
+                            errors: withError(model, scope, error),
+                        },
+                        // The form may be refused for a change someone else made: opened again, it shows that.
+                        commands: scope === "form:settings" ? [LoadMonitors()] : [],
+                    },
 
         ClickedCheck: ({ id }) => ({
             model: {

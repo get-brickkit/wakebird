@@ -35,6 +35,7 @@ import {
     notificationLog,
     statusSubscribers,
 } from "./schema";
+import { isDatabaseGone } from "./outage";
 import { CONFIRM_TTL_MS } from "./subscribers";
 import { reasonOf, type Alert, type Verdict } from "./alertmanager";
 import {
@@ -792,9 +793,11 @@ export function createChecks(deps: {
                           : Effect.asVoid(checkMonitor(m, now))
                     ).pipe(
                         Effect.catchCause((cause) =>
-                            Effect.sync(() =>
-                                console.error(`[uptime] check of ${m.name} broke:`, cause),
-                            ),
+                            Effect.sync(() => {
+                                // Said once, and not for each check that was running.
+                                if (isDatabaseGone()) return;
+                                console.error(`[uptime] check of ${m.name} broke:`, cause);
+                            }),
                         ),
                     ),
                 // Brick leases the schedule, so a long sweep delays the next one instead of overlapping it.

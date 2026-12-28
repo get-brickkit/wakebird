@@ -12,6 +12,7 @@ import { mountEndpoints, staticDirFromEnv } from "./endpoints";
 import { endLeftClaims } from "./left-claims";
 import { migrate } from "./migrate";
 import { ignoredDatabase } from "./pg";
+import { refuseWhileGone, watchDatabase } from "./outage";
 import { scheduleClock } from "./schedule-clock";
 import { runWorker } from "./worker";
 import { Auth, Db, Settings } from "./services/uptime/context";
@@ -105,12 +106,15 @@ const lastResort = Brick.background(
 
 const stranded = scheduleClock(() => app.events!.schedules!);
 
+const outages = watchDatabase(() => app.events!, { url: databaseUrl, ssl: tls.ssl });
+
 const app: Brick.App = Brick.App({
     services: [uptime],
     storage: cache,
     clientIp,
+    plugins: [refuseWhileGone()],
     layer: Layer.provideMerge(
-        Layer.mergeAll(firstUser, noPages, plainHttp, lastResort, stranded),
+        Layer.mergeAll(firstUser, noPages, plainHttp, lastResort, stranded, outages),
         live,
     ),
     config: { databaseUrl },

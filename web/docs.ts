@@ -1203,9 +1203,15 @@ It finds your install in \`~/wakebird\` (or \`~/uptime-kit\`, from before it was
 
 If you keep your own compose file, see "Your own compose file" in the [Docker guide](/guides/deploy-docker). On a platform, follow the Upgrading part of its guide: [Coolify](/guides/deploy-coolify), [Dokploy](/guides/deploy-dokploy), [Openship](/guides/deploy-openship), [Railway](/guides/deploy-railway) or [Render](/guides/deploy-render).
 
+## When the database is away
+
+While Wakebird cannot reach Postgres, nothing is checked and no alert is sent. The log says so once, then every 10 minutes, and once more when the database is back. API calls, pushes and MCP answer HTTP 503, and the page says what is wrong. Nobody is signed out. All of it goes on by itself.
+
+The health check at \`/_health\` says that the server runs and answers. **It does not cover the database**, so the container stays healthy during such an outage. That is on purpose: a restart does not bring the database back, and some platforms restart an unhealthy container again and again. To hear of an outage, monitor \`/api/v1/monitors\` from somewhere else, with an API key: it answers 503 while the database is away.
+
 ## Behind a proxy
 
-Run Wakebird behind a reverse proxy that adds TLS, and forward the client address in \`x-forwarded-for\`: the limits on sign-in and on status page passwords use it. Without it, all visitors share one limit.
+Run Wakebird behind a reverse proxy that adds TLS, and forward the client address in \`x-forwarded-for\`: the limits on sign-in and on status page passwords use it. Without it, all visitors share one limit. All limits count by the same address: the last one in that header, which your proxy added, when the connection comes from a private address, and the address of the connection otherwise.
 
 Pass the original \`Host\` header too (nginx: \`proxy_set_header Host $host;\`). The server knows a [custom domain](/docs/status-pages) by it. Without it, visitors of the domain are sent on to \`/status/<slug>\`, where the page gets its \`Content-Security-Policy\`, and the feed at \`/rss\` does not work.
 

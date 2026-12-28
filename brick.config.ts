@@ -42,7 +42,6 @@ const UNUSED = [
 const UNUSED_BRICK = [
     "brick:files",
     "brick:openapi",
-    "brick:plugins",
     "brick:sockets",
     "brick:telemetry",
     "brick:webhooks",

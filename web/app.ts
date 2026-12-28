@@ -14,7 +14,7 @@ import {
 } from "./commands";
 import { docBySlug } from "./docs";
 import { guideBySlug } from "./guides";
-import { Message, Model, SESSION } from "./model";
+import { Message, Model, OUTAGE, SESSION } from "./model";
 import { AppRoute, urlToRoute } from "./route";
 import { canSearch, inTextField, shortcut, shortcutStream } from "./search";
 import { emptyModel, screenOf, update } from "./update";
@@ -88,7 +88,13 @@ export const initStaticSite: typeof init = (url) => ({
 });
 
 export const refreshEvery = (model: Model): number =>
-    model.route._tag === "Status" ? 30_000 : model.session === SESSION.SignedIn ? 10_000 : 0;
+    model.route._tag === "Status"
+        ? 30_000
+        : model.errors[OUTAGE] !== undefined
+          ? 5_000
+          : model.session === SESSION.SignedIn
+            ? 10_000
+            : 0;
 
 const decodePreview = Schema.decodeUnknownOption(
     Schema.fromJsonString(Schema.Struct({ page: PublicPage, now: Schema.Number })),
@@ -255,7 +261,7 @@ export const view = (model: Model, h: H): Document => {
 function body(model: Model, h: H, screen: ReturnType<typeof screenOf>) {
     switch (screen) {
         case "loading":
-            return loading(h);
+            return loading(h, model.errors[OUTAGE]);
         case "signIn":
             return signIn(h, model, "Sign in to see this page.");
         case "SignIn":
@@ -320,7 +326,7 @@ function body(model: Model, h: H, screen: ReturnType<typeof screenOf>) {
             return landing(h, model);
         case "Home":
             return model.session === SESSION.Loading
-                ? loading(h)
+                ? loading(h, model.errors[OUTAGE])
                 : model.session === SESSION.SignedIn
                   ? home(h, model)
                   : landing(h, model);
