@@ -1033,6 +1033,10 @@ export function createQueries(db: any) {
                     .orderBy(desc(statusPosts.createdAt))
                     .limit(50),
             )) as (typeof statusPosts.$inferSelect)[];
+            const { answers } = yield* forVisitors(yield* windows(page.orgId), ids, now);
+            // One that the page has cleared already: it closes when the window ends.
+            const cleared = (i: (typeof list)[number]) =>
+                i.resolvedAt === null && answers.get(i.monitorId) === true;
             const items: FeedItem[] = [
                 ...posts.map((p) => ({
                     id: `post:${p.id}`,
@@ -1040,18 +1044,20 @@ export function createQueries(db: any) {
                     body: p.body,
                     at: p.createdAt,
                 })),
-                ...list.map((i) => ({
-                    id: `incident:${i.id}`,
-                    title:
-                        i.resolvedAt === null
-                            ? `${names.get(i.monitorId)} is not responding`
-                            : `${names.get(i.monitorId)} was down`,
-                    body:
-                        i.resolvedAt === null
-                            ? "Investigating."
-                            : `${i.silent ? "There is no data after" : "Resolved after"} ${Math.max(1, Math.round((i.resolvedAt - i.startedAt) / 60_000))} min.`,
-                    at: i.startedAt,
-                })),
+                ...list
+                    .filter((i) => !cleared(i))
+                    .map((i) => ({
+                        id: `incident:${i.id}`,
+                        title:
+                            i.resolvedAt === null
+                                ? `${names.get(i.monitorId)} is not responding`
+                                : `${names.get(i.monitorId)} was down`,
+                        body:
+                            i.resolvedAt === null
+                                ? "Investigating."
+                                : `${i.silent ? "There is no data after" : "Resolved after"} ${Math.max(1, Math.round((i.resolvedAt - i.startedAt) / 60_000))} min.`,
+                        at: i.startedAt,
+                    })),
             ].sort((a, b) => b.at - a.at);
             return { page, items: items.slice(0, 50) };
         });

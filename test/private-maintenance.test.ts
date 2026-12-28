@@ -19,7 +19,9 @@ afterEachTest.push(async () => {
 });
 
 describeDatabase("a maintenance window with Show on status pages off", () => {
-    const setUp = async (window: Record<string, unknown> = {}) => {
+    const setUp = async (
+        window: { startsAt?: number; endsAt?: number; showOnStatusPages?: boolean } = {},
+    ) => {
         const staticDir = mkdtempSync(join(tmpdir(), "private-window-"));
         dirs.push(staticDir);
         writeFileSync(join(staticDir, "index.html"), "<!doctype html><title>Wakebird</title>");
@@ -59,8 +61,11 @@ describeDatabase("a maintenance window with Show on status pages off", () => {
         });
 
         // On a minute that nothing else has, so that a time that gets out is seen.
-        const startsAt = Date.UTC(new Date().getUTCFullYear() - 1, 0, 2, 3, 7);
-        const endsAt = Date.now() + 1000 * MINUTE;
+        const { startsAt, endsAt } = {
+            startsAt: Date.UTC(new Date().getUTCFullYear() - 1, 0, 2, 3, 7),
+            endsAt: Date.now() + 1000 * MINUTE,
+            ...window,
+        };
         const plan = () =>
             a.call("/api/uptime/maintenance", {
                 title: TITLE,
@@ -165,13 +170,16 @@ describeDatabase("a maintenance window with Show on status pages off", () => {
         const during = await t.seen();
         expect(during.groups[0].monitors[0].state).toBe("down");
         expect(during.incidents).toHaveLength(1);
+        expect((await t.visitors()).feed).toContain("API is not responding");
         await t.check(false);
         expect(await t.seen()).toMatchObject({
             overall: "operational",
             incidents: [],
             groups: [{ monitors: [{ state: "up" }] }],
         });
-        t.noTrace(await t.visitors());
+        const cleared = await t.visitors();
+        expect(cleared.feed).not.toContain("not responding");
+        t.noTrace(cleared);
         expect(t.mails).toEqual([]);
     });
 
