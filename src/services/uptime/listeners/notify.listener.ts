@@ -37,6 +37,7 @@ import {
     putBack,
     release,
     takeWaiting,
+    tryOf,
     wakeOne,
     type AlertPayload,
     type Failing,
@@ -303,7 +304,7 @@ const tellOne = (
     turn: Turn,
 ) =>
     Effect.gen(function* (): Told<Outcome> {
-        const parts = targets(row.id, channel, row.attempts);
+        const parts = targets(row.id, channel, tryOf(row.attempts, row.payload.failing));
         const keys = parts.map((part) => part.key);
         const found = (yield* q(() =>
             db

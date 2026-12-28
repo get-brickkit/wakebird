@@ -35,6 +35,9 @@ export interface Failing {
     since: number;
     times: number;
 }
+/** Which try this is: one that keeps its hour uses up no more than its first. */
+export const tryOf = (attempts: number, failing?: Failing) =>
+    Math.max(attempts, (failing?.times ?? 0) + 1);
 export interface WaitingAlert {
     id: string;
     name: string;

@@ -1769,6 +1769,36 @@ describeDatabase("alerts in a storm", () => {
         expect(got).toEqual(["json://good.test", "json://bad.test"]);
     });
 
+    it("begins each try with other Apprise URLs, so that some that hang cannot keep the rest from it", async () => {
+        const urls = Array.from({ length: 20 }, (_, i) => `json://u${i}.test`);
+        const tries: string[][] = [[]];
+        const x = await open({
+            dispatch: { timer: false },
+            notifier: notifierLayer(
+                fakeNet({}, () => true),
+                async (_net, _url, { body, onSent }) => {
+                    const { urls: url } = JSON.parse(body!);
+                    tries.at(-1)!.push(url);
+                    onSent!();
+                    if (url !== urls[19]) return { status: 500 };
+                    return { status: 200, body: "{}" };
+                },
+            ).pipe(Layer.provide(Layer.succeed(Mailer, { send: () => Effect.void }))),
+        });
+        const a = await x.signUp();
+        const config = { server: "https://apprise.test", urls: urls.join("\n") };
+        const { id } = await a.call("/api/uptime/channel", { name: "a", kind: "apprise", config });
+        const m = await x.addMonitor(a, { retries: 0, channelIds: [id] });
+        x.world.down.add("https://site.test/");
+        await a.call("/api/uptime/check", { id: m.id });
+        await x.app.events!.drain();
+        for (let i = 0; i < 5; i++) {
+            tries.push([]);
+            await x.next();
+        }
+        expect(new Set(tries.map(([first]) => first)).size).toBe(4);
+    });
+
     it("tells the Apprise URLs that work of the outage and its end while another URL fails", async () => {
         const got: string[] = [];
         const x = await open({

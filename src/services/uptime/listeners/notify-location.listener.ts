@@ -21,7 +21,7 @@ import {
     type Part,
 } from "../../../last-failure";
 import type { Trouble } from "../../../pace";
-import { backoff, olderNoticeWaits, putBack, type Failing } from "../../../waiting-alerts";
+import { backoff, olderNoticeWaits, putBack, tryOf, type Failing } from "../../../waiting-alerts";
 import { Db, Pace, Smtp } from "../context";
 import { ownersOf } from "../helpers";
 import { q } from "../shared";
@@ -129,7 +129,11 @@ export const notifyLocation = uptime.listener({
             if (channel) {
                 const notifier = yield* Notifier;
                 const deadline = (yield* Clock.currentTimeMillis) + APPRISE_LIMIT_MS;
-                const to = targets(delivery.deliveryId, channel, delivery.attempt);
+                const to = targets(
+                    delivery.deliveryId,
+                    channel,
+                    tryOf(delivery.attempt, p.failing),
+                );
                 const parts = yield* keepLastFailure(
                     db,
                     (failure) => setLastFailure(db, channel, failure),
