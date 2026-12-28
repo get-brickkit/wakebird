@@ -476,7 +476,7 @@ const post = (net: Net, request: Requester, out: Outgoing, onSent?: () => void) 
                 return new NotifyFailed({
                     reason: cause.message,
                     rejected: /^answered HTTP (400|413|422)$/.test(cause.message),
-                    broken: /^answered HTTP 5/.test(cause.message),
+                    broken: cause.message.startsWith("answered HTTP 5"),
                     told:
                         out.several && cause.message.startsWith("answered HTTP 424")
                             ? "some"

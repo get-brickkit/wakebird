@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import * as Brick from "@brickkit/core";
 import { and, eq } from "drizzle-orm";
 import { SEVERITIES } from "../../../../schema";
@@ -47,8 +47,6 @@ export const statusPost = Brick.crud(uptime, {
                 .where(and(eq(statusPages.id, String(data.pageId)), eq(statusPages.orgId, org)));
             if (page.length === 0) error.NOT_FOUND("No such status page");
         },
-        beforeUpdate: function* ({ data }) {
-            dropUnset(data);
-        },
+        beforeUpdate: ({ data }) => Effect.sync(() => dropUnset(data)),
     },
 });
