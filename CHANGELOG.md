@@ -98,6 +98,11 @@ closes the connection without an answer. After "too many messages" (HTTP 429), W
 - A service that cannot be reached at all is still asked every minute.
 - An alert is still given up after an hour of this, and the channel shows it.
 
+**One alert no longer gets lost in the crowd.** When a service failed for some alerts and took the others, an unlucky
+alert could use up its 8 tries within seconds and was given up. Now it keeps its hour too, whatever the others do. Only
+an alert that the service refuses for its content (HTTP 400, 413 or 422) is still given up after 8 tries, and so is one
+that a service takes without ever answering.
+
 ### 🐌 Slow chat, short queue
 
 When 6 to 10 monitors went down at once and your chat took 2 seconds for each message, the last alerts queued politely,

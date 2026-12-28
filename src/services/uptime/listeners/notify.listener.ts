@@ -39,6 +39,7 @@ import {
     takeWaiting,
     wakeOne,
     type AlertPayload,
+    type Failing,
     type Later,
     type WaitingAlert,
 } from "../../../waiting-alerts";
@@ -46,7 +47,14 @@ import { channels } from "../resources/channel/channels.table";
 import { incidents } from "../resources/incident/incidents.table";
 import { monitors } from "../resources/monitor/monitors.table";
 import { notificationLog } from "../tables/notification-log.table";
-import type { Pace as ChannelPace, Trouble, Went } from "../../../pace";
+import {
+    GIVE_UP_MS,
+    MOST_WAIT_MS,
+    SHOW_AFTER_MS,
+    type Pace as ChannelPace,
+    type Trouble,
+    type Went,
+} from "../../../pace";
 import { q } from "../shared";
 import { MONITOR_KINDS } from "../../../../web/shared/monitor-types";
 import { isUnreadable } from "../../../../web/shared/status-page";
@@ -180,6 +188,46 @@ export const wentOf = (results: readonly Part["result"][]): Went => {
     return (["slow", "failed"] as const).find((went) => told.includes(went)) ?? "unsent";
 };
 
+/** Hung up, answered with an error or could not be reached: that can end, so the alert is not given up for an hour. */
+const canEnd = (e: NotifyFailed) =>
+    !e.rejected && !e.permanent && !e.limited && e.told !== "some" && e.told !== "maybe";
+
+/**
+ * What a try that failed does to its alert. One that the service refuses for good, or may have, has 8 tries. Any other
+ * keeps its hour, whatever the others do, and once it failed while others got through, it comes in its own time: in a
+ * rush it would only fail again.
+ */
+export const afterFailure = (
+    pace: ChannelPace,
+    channelId: string,
+    { key, attempts, failing }: { key: string; attempts: number; failing?: Failing },
+    failed: readonly NotifyFailed[],
+    went: Went,
+    now: number,
+): Pick<Later, "counts" | "dead" | "set"> & { show?: boolean } => {
+    if (typeof went === "object" || went === "rejected") return { counts: false };
+    // The channel goes on without this one.
+    const goesOn = went !== "failed" && went !== "unsent";
+    const anew = goesOn || pace.uses(channelId, key);
+    if (!failed.some(canEnd)) {
+        const dead = anew && attempts >= ALERT_ATTEMPTS;
+        const set = goesOn ? { set: { notBefore: now + backoff(attempts) } } : {};
+        return { counts: anew, dead, ...set };
+    }
+    const since = Math.min(now, failing?.since ?? now);
+    const times = failing && (anew || failing.times > 1) ? failing.times + 1 : 1;
+    const wait = Math.min(MOST_WAIT_MS, backoff(times));
+    return {
+        counts: failing === undefined,
+        dead: now - since >= GIVE_UP_MS,
+        show: now - since >= SHOW_AFTER_MS,
+        set: {
+            failing: { since, times },
+            ...(goesOn || times > 1 ? { notBefore: now + wait } : {}),
+        },
+    };
+};
+
 /** What `lastFailure` adds to the reason. Null: it is not shown yet. */
 export const shownAs = (trouble: Trouble | undefined, dead: boolean) =>
     trouble && trouble.giveUpBefore !== null ? ", for an hour" : dead || trouble?.show ? "" : null;
@@ -221,32 +269,28 @@ const inTime = <A, R>(send: Effect.Effect<A, NotifyFailed, R>) =>
             ),
     });
 
-/**
- * The alert goes back until the channel works. A channel that fails uses up one try of it, and not one for each time. A
- * slow one may have the alert, so each try counts, and the others do not wait for it.
- */
+/** The alert goes back until the channel works. */
 const waitForChannel = (
     pace: ChannelPace,
     channel: Channel,
     row: WaitingAlert,
+    failed: readonly NotifyFailed[],
     went: Went,
     { far }: Trouble,
     reason: string,
     now: number,
-): Later => {
-    const slow = went === "slow";
-    const counts =
-        slow ||
-        ((went === "failed" || went === "unsent") &&
-            pace.uses(channel.id, alertKey(row.id, channel.id)));
-    const again = now + backoff(row.attempts);
-    return {
-        at: slow ? Math.max(far, again) : far,
-        counts,
-        reason,
-        dead: counts && row.attempts >= ALERT_ATTEMPTS,
-        ...(slow ? { set: { notBefore: again } } : {}),
-    };
+) => {
+    const key = alertKey(row.id, channel.id);
+    const { attempts, payload } = row;
+    const after = afterFailure(
+        pace,
+        channel.id,
+        { key, attempts, failing: payload.failing },
+        failed,
+        went,
+        now,
+    );
+    return { ...after, at: Math.max(far, after.set?.notBefore ?? 0), reason };
 };
 
 /** One alert about one monitor. */
@@ -317,6 +361,7 @@ const tellOne = (
             });
         let trouble: Trouble | undefined;
         let outcome: Outcome = "done";
+        let show = false;
         const judge = (results: readonly (Part & { channel: Channel })[]) => {
             const went = wentOf(results.map(({ result }) => result));
             const now = pace.now();
@@ -326,15 +371,16 @@ const tellOne = (
             );
             if (problems.length === 0) return;
             const reason = problems.join("; ");
-            if (went !== "sent" && went !== "partly") {
-                outcome = waitForChannel(pace, channel, row, went, trouble, reason, now);
-                return;
-            }
+            const failed = results.flatMap(({ result }) =>
+                typeof result === "string" ? [] : [result],
+            );
+            const later = waitForChannel(pace, channel, row, failed, went, trouble, reason, now);
+            show = later.show === true || later.dead === true;
+            outcome = later;
+            if (went !== "sent" && went !== "partly") return;
             // Only some of the Apprise URLs fail, so the alert goes to them again in its own time.
             trouble = undefined;
-            const at = now + backoff(row.attempts);
-            const dead = row.attempts >= ALERT_ATTEMPTS;
-            outcome = { at, counts: true, reason, dead, set: { notBefore: at } };
+            outcome = { ...later, at: later.set!.notBefore! };
         };
         yield* keepLastFailure(
             db,
@@ -347,7 +393,7 @@ const tellOne = (
                 (part) => Effect.map(send(part), (result) => ({ ...part, result })),
                 { concurrency: APPRISE_AT_ONCE },
             ).pipe(Effect.tap((results) => Effect.sync(() => judge(results)))),
-            () => shownAs(trouble, outcome !== "done" && outcome.dead === true),
+            () => shownAs(trouble, show),
         );
         return outcome;
     });
@@ -452,11 +498,11 @@ const tellMany = (
         );
         const laters = new Map(
             current.map((row) => {
-                const later = waitForChannel(pace, channel, row, went, trouble, reason, then);
+                const later = waitForChannel(pace, channel, row, [e], went, trouble, reason, then);
                 return [
                     row.id,
                     suspects.has(row.payload.monitorId)
-                        ? { ...later, set: { alone: true } }
+                        ? { ...later, set: { ...later.set, alone: true } }
                         : later,
                 ];
             }),
@@ -467,7 +513,7 @@ const tellMany = (
         );
         for (const rows of alike.values())
             yield* release(db, rows, claimedAt, laters.get(rows[0]!.id)!);
-        const dead = current.find((row) => laters.get(row.id)!.dead);
+        const dead = current.find((row) => laters.get(row.id)!.dead || laters.get(row.id)!.show);
         const shown = e.permanent ? "" : shownAs(trouble, dead !== undefined);
         if (shown !== null) yield* fail(dead ?? self, reason + shown);
         return laters.get(self.id) ?? "done";

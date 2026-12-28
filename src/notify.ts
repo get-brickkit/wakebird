@@ -551,6 +551,7 @@ const postAll = (net: Net, request: Requester, outs: Outgoing[], onSent?: () => 
                     Effect.catchTag("NotifyFailed", (e) =>
                         Effect.succeed({
                             limited: e.limited,
+                            rejected: e.rejected,
                             told: e.told,
                             reason: outs.length > 1 ? `URL ${i + 1}: ${e.reason}` : e.reason,
                         }),
@@ -566,6 +567,7 @@ const postAll = (net: Net, request: Requester, outs: Outgoing[], onSent?: () => 
                       new NotifyFailed({
                           reason: failed.map((e) => e.reason).join("; "),
                           limited: failed.every((e) => e.limited) ? failed[0]!.limited : undefined,
+                          rejected: failed.every((e) => e.rejected),
                           told: failed[0]!.told,
                       }),
                   )

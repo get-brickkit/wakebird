@@ -28,6 +28,12 @@ export interface AlertPayload {
     alone?: boolean;
     /** Not woken before: the service may have it, or some of the Apprise URLs, and it has its own tries. */
     notBefore?: number;
+    failing?: Failing;
+}
+/** Of an alert that its service did not take, and that keeps its hour: since when, and how often while others got through. */
+export interface Failing {
+    since: number;
+    times: number;
 }
 export interface WaitingAlert {
     id: string;
@@ -54,7 +60,7 @@ export interface Later {
     reason?: string;
     /** No try is left. */
     dead?: boolean;
-    set?: Pick<AlertPayload, "alone" | "notBefore">;
+    set?: Pick<AlertPayload, "alone" | "notBefore" | "failing">;
 }
 const attemptsAfter = (row: Pick<WaitingAlert, "attempts">, { counts }: Later) =>
     counts ? row.attempts : row.attempts - 1;
@@ -190,20 +196,21 @@ const waitsFor = (channelId: string, now: number) =>
     and(waitsAt(channelId), sql`${notBefore} <= ${now}::numeric`)!;
 /** Of each monitor, the oldest alert that waits for the channel: the others come after it. */
 const oldest = (channelId: string) => sql`
-    select distinct on (${outbox.payload}->>'monitorId') ${outbox.id}, ${outbox.attempts}, ${outbox.seq}, ${notBefore} as not_before
+    select distinct on (${outbox.payload}->>'monitorId') ${outbox.id}, ${outbox.attempts}, ${outbox.seq}, ${notBefore} as not_before,
+           coalesce((${outbox.payload}->'failing'->>'times')::int, 0) > 1 as in_its_own_time
     from ${outbox} where ${waitsAt(channelId)}
     order by ${outbox.payload}->>'monitorId', (${outbox.payload}->>'at')::numeric, ${outbox.seq}`;
 
 /**
  * Wakes one of the alerts that wait for a channel, and says when it comes: at `at`, or later if none may come then. An
- * alert that was tried comes after the others and not before `again`, and else chance decides, so that one which the
- * service never takes cannot hold up the rest.
+ * alert that was tried comes after the others and not before `again`, unless it comes in its own time. Else chance
+ * decides, so that one which the service never takes cannot hold up the rest.
  */
 export const wakeOne = (db: any, channelId: string, at: number, again = at) =>
     q(async (): Promise<number | "taken" | "nobody"> => {
         const [row] = await db.execute(sql`
             with pick as (
-                select id, greatest(not_before, case when attempts > 0 then ${again}::numeric else ${at}::numeric end) as comes from (${oldest(channelId)}) first
+                select id, greatest(not_before, case when attempts > 0 and not in_its_own_time then ${again}::numeric else ${at}::numeric end) as comes from (${oldest(channelId)}) first
                 order by comes, attempts, random() limit 1
             ), woken as (
                 update ${outbox} set available_at = to_timestamp(pick.comes / 1000) from pick
