@@ -877,6 +877,18 @@ describeDatabase("alerts in a storm", () => {
         expect(told.length).toBeGreaterThan(15);
     });
 
+    it("does not send an alert in a rush that failed by itself and is then refused for good", async () => {
+        let failures = 0;
+        const { dead, asked, minutes } = await through(
+            2,
+            (_minute, _call, id) => (id !== "m1" ? 200 : failures++ < 4 ? "hangs up" : 400),
+            { steady: true },
+        );
+        expect(dead).toEqual([expect.stringMatching(/^monitorDown-m1-/)]);
+        expect(asked.get("m1")).toBeLessThan(15);
+        expect(minutes).toBeGreaterThan(1);
+    });
+
     it("says that a monitor is up only after it said that it was down, however often that failed", async () => {
         const s = await storm({ hook: "webhook" }, { dispatch: { timer: false } });
         let failures = 0;

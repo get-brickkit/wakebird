@@ -214,7 +214,8 @@ export const afterFailure = (
 ): Pick<Later, "counts" | "dead" | "set"> & { show?: boolean } => {
     if (typeof went === "object" || went === "rejected") return { counts: false };
     // The channel goes on without this one.
-    const goesOn = went !== "failed" && went !== "unsent";
+    const seen = asSeen(went, failing);
+    const goesOn = seen !== "failed" && seen !== "unsent";
     const anew = goesOn || pace.uses(channelId, key);
     if (!failed.some(canEnd)) {
         const dead = anew && attempts >= ALERT_ATTEMPTS;

@@ -315,7 +315,7 @@ A service can take an alert and not answer within 10 seconds, such as a webhook 
 
 When a service does not take one message about many monitors (HTTP 400, 413 or 422), a name in it may be the reason. The monitors it named then get an alert each, and the others go out together.
 
-After 2 minutes of failures without a success, the channel shows its last failure: when it was, a short reason, and which monitor or location the alert was about. It shows it at once when an alert is given up, or when a mail server refuses the mail for good. You see it on the channel under Notifications. Owners and admins also see a line above their monitors. Over the API and MCP it is the channel's \`lastFailure\`.
+After 2 minutes of failures without a success, or when one alert has failed for so long while others get through, the channel shows its last failure: when it was, a short reason, and which monitor or location the alert was about. It shows it at once when an alert is given up, or when a mail server refuses the mail for good. You see it on the channel under Notifications. Owners and admins also see a line above their monitors. Over the API and MCP it is the channel's \`lastFailure\`.
 
 It goes away when an alert or **Send test** gets through. Saving other settings does not remove it, so choose "Save and test".
 
