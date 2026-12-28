@@ -596,6 +596,18 @@ export function createRounds<J, E, R>(deps: {
                             .from(organization)
                             .where(eq(organization.id, orgId))
                             .for("update") as Effect.Effect<unknown, Error>;
+                        // By id, as when a location is removed, so that the two never wait for each other.
+                        yield* tx
+                            .select({ id: monitors.id })
+                            .from(monitors)
+                            .where(
+                                inArray(
+                                    monitors.id,
+                                    mine.map((m) => m.id),
+                                ),
+                            )
+                            .orderBy(asc(monitors.id))
+                            .for("update") as Effect.Effect<unknown, Error>;
                         const marks = yield* tx
                             .select({ id: monitors.id, told: monitors.brokenTold })
                             .from(monitors)

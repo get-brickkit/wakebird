@@ -1,5 +1,5 @@
 import * as Brick from "@brickkit/core";
-import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { Db, Network } from "../context";
 import { locationAdmin } from "../helpers";
@@ -35,16 +35,19 @@ export const removeLocation = uptime.action({
                 if (found.length === 0) return false;
                 // A worker may check a private address that the server refuses. Left to the server, such a monitor
                 // would report an outage that is none, so it is paused instead.
-                const only: (typeof monitors.$inferSelect)[] = await tx
+                // All that use it are locked at once and by id, as the sweep does, so that the two never wait for each other.
+                const using: (typeof monitors.$inferSelect)[] = await tx
                     .select()
                     .from(monitors)
                     .where(
                         and(
                             eq(monitors.orgId, org),
-                            sql`${monitors.locationIds} = jsonb_build_array(${input.id}::text)`,
+                            sql`jsonb_exists(${monitors.locationIds}, ${input.id})`,
                         ),
                     )
+                    .orderBy(asc(monitors.id))
                     .for("update");
+                const only = using.filter((m) => m.locationIds.length === 1);
                 // The rows are locked meanwhile, so a slow resolver gets three seconds, and then
                 // counts like a name that does not resolve: it is no reason to pause a monitor.
                 const problems = await Promise.all(
