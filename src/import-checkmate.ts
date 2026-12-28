@@ -5,6 +5,9 @@ import {
     Losses,
     NOT_COMPARED,
     NOT_PUBLISHED,
+    NO_MONITORS,
+    NO_START,
+    SWITCHED_OFF,
     bool,
     clamp,
     eachRow,
@@ -311,6 +314,11 @@ export function parseCheckmate(data: CheckmateData): Plan {
             });
             return;
         }
+        const refs = refsOf(raw.monitors);
+        if (refs.length === 0 && Array.isArray(raw.monitors) && raw.monitors.length > 0) {
+            plan.skipped.push({ kind: "page", name: title, reason: NO_MONITORS });
+            return;
+        }
         if (isObject(raw.logo))
             losses.add("The logo was not copied. Set its address on the status page", title);
         const settings = {
@@ -324,12 +332,6 @@ export function parseCheckmate(data: CheckmateData): Plan {
         };
         for (const [what, isLost] of Object.entries(settings))
             if (isLost) losses.add("Status page settings that were not copied", title, what);
-        const refs = refsOf(raw.monitors);
-        if (refs.length === 0 && Array.isArray(raw.monitors) && raw.monitors.length > 0) {
-            const reason = "none of its monitors can be imported";
-            plan.skipped.push({ kind: "page", name: title, reason });
-            return;
-        }
         const css = str(raw.customCSS);
         plan.statusPages.push({
             title: losses.cut(title, 120, title, "title"),
@@ -353,16 +355,21 @@ export function parseCheckmate(data: CheckmateData): Plan {
         (raw) => raw.name ?? raw.title,
         (raw) => {
             const title = str(raw.name ?? raw.title) || "Maintenance";
+            const isActive = raw.active !== false;
             const skip = (reason: string) =>
-                void plan.skipped.push({ kind: "window", name: title, reason });
+                void plan.skipped.push({
+                    kind: "window",
+                    name: title,
+                    reason: isActive ? reason : SWITCHED_OFF,
+                });
             const start = Date.parse(str(raw.start));
             const end = Date.parse(str(raw.end));
             const repeat = toNumber(raw.repeat) ?? 0;
             if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start)
-                return skip("it has no valid start and end");
+                return skip(NO_START);
             const base = {
                 title: losses.cut(title, 200, title, "title"),
-                active: raw.active !== false,
+                active: isActive,
                 monitorRefs: refsOf(raw.monitorIds ?? raw.monitors),
             };
             const at = new Date(start);
@@ -374,7 +381,7 @@ export function parseCheckmate(data: CheckmateData): Plan {
             };
             if (repeat !== 0 && repeat !== 86_400_000 && repeat !== 604_800_000)
                 return skip("only daily and weekly repetition is supported");
-            if (base.monitorRefs.length === 0) return skip("none of its monitors can be imported");
+            if (base.monitorRefs.length === 0) return skip(NO_MONITORS);
             if (repeat === 0)
                 plan.maintenance.push({ ...base, kind: "once", startsAt: start, endsAt: end });
             else if (repeat === 86_400_000)

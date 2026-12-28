@@ -111,6 +111,13 @@ const KINDS: Record<string, readonly [one: string, many: string]> = {
     page: ["status page", "status pages"],
     line: ["line of a status page", "lines of status pages"],
     window: ["maintenance window", "maintenance windows"],
+    day: ["day", "days"],
+    group: ["group", "groups"],
+};
+/** "1 status page", "2 status pages". */
+const count = (n: number, kind: string) => {
+    const [one, many] = KINDS[kind] ?? [kind, kind];
+    return `${n} ${n === 1 ? one : many}`;
 };
 
 /** Never cut short: what is not listed here would be lost without a word. One entry for each reason keeps it readable. */
@@ -125,11 +132,10 @@ const leftOut = (h: H, title: string, skipped: ImportPreview["skipped"]): Html =
                 [],
                 [...reasons.values()].map((all) => {
                     const { kind, reason } = all[0]!;
-                    const [one, many] = KINDS[kind] ?? [kind, kind];
                     return h.li(
                         [],
                         [
-                            h.strong([], [`${all.length} ${all.length === 1 ? one : many}: `]),
+                            h.strong([], [`${count(all.length, kind)}: `]),
                             `${reason}. `,
                             h.span([h.Class("muted")], [all.map((x) => x.name).join(", ")]),
                         ],
@@ -264,7 +270,7 @@ const previewView = (h: H, model: Model, p: ImportPreview): Html => {
         {
             title: "Ready to import",
             variant: "card",
-            description: `${c.monitors} monitors, ${c.channels} notification channels, ${c.pages} status pages and ${c.windows} maintenance windows${c.historyDays > 0 ? `, with ${c.historyDays} days of history` : ""}. Nothing has been created yet. Monitors that are already there are kept.`,
+            description: `${count(c.monitors, "monitor")}, ${count(c.channels, "channel")}, ${count(c.pages, "page")} and ${count(c.windows, "window")}${c.historyDays > 0 ? `, with ${count(c.historyDays, "day")} of history` : ""}. Nothing is created before you press Import now. Monitors that are already there are kept.`,
         },
         [
             leftOut(h, "Left out", p.skipped),
@@ -286,7 +292,7 @@ const previewView = (h: H, model: Model, p: ImportPreview): Html => {
                 "Status pages",
                 p.pages.map(
                     (x) =>
-                        `${x.title}: ${x.groups} groups${x.domain ? `, domain ${x.domain}` : ""}`,
+                        `${x.title}: ${count(x.groups, "group")}${x.domain ? `, domain ${x.domain}` : ""}`,
                 ),
             ),
             list(
@@ -324,7 +330,7 @@ const reportView = (h: H, r: ImportReport): Html => {
         h.p(
             [h.Role("status")],
             [
-                `Created ${made.monitors} monitors, ${made.channels} channels, ${made.pages} status pages and ${made.windows} maintenance windows.`,
+                `Created ${count(made.monitors, "monitor")}, ${count(made.channels, "channel")}, ${count(made.pages, "page")} and ${count(made.windows, "window")}.`,
             ],
         ),
         r.errors.length > 0

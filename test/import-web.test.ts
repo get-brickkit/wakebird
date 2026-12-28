@@ -252,13 +252,13 @@ describe("import page", () => {
         const text = textOf(loaded).text;
         for (const word of [
             "Ready to import",
-            "2 monitors, 1 notification channels",
+            "2 monitors, 1 notification channel, ",
             "The discord alert uses a placeholder.",
             "Left out (1)",
             "1 monitor: ",
             "ssh endpoints are not supported",
             "broker",
-            "Nothing has been created yet",
+            "Nothing is created before you press Import now",
         ])
             expect(text).toContain(word);
         const applied = update(loaded, Message.ClickedImportApply());
@@ -306,7 +306,7 @@ describe("import page", () => {
         expect(names(r)).toContain("LoadMonitors");
         const text = textOf(r.model).text;
         expect(text).toContain("Import finished");
-        expect(text).toContain("Created 2 monitors, 1 channels");
+        expect(text).toContain("Created 2 monitors, 1 notification channel, ");
         expect(text).toContain("Discord (channel): Not a URL");
         expect(text).toContain("https://app.test/api/push/abc");
         const again = update(r.model, Message.ClickedImportAgain());

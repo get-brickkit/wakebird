@@ -92,6 +92,44 @@ Bun's test runner, just in case. Your monitors never asked for it.
 
 It is out again and stays out, whatever our sentences say. The download is about 1.5 MB smaller.
 
+### 🛟 "Import now" survives a fall
+
+If the database went away in the middle of **Import now**, the import went on without it: a list of errors, half of
+your monitors, and a preview that was gone. Uploading the file again made the push monitors and pages a second time.
+
+Now the import stops, says how much it created, and keeps the preview for 30 minutes, as long as the server keeps
+running. With `REDIS_URL` it survives a restart too. Press **Import now** again, and it goes on where it stopped and creates nothing
+twice. What you deleted in the meantime stays deleted, and the report says so. Pressing it twice in a row does not run it twice either. An agent
+that imports with `import_config` cannot go on yet: its report says what was created, and the one thing it stopped at may
+be there too.
+
+### 🐘 A second import has a better memory
+
+Import the same file twice, and Wakebird met some old friends as if for the first time:
+
+- **A page that had to move.** If its address was taken, the next import did not know the page again, and made its public
+  maintenance windows private. Now it does, as long as the page shows nothing that the one in the file does not.
+- **A monitor you renamed,** or one with public maintenance, lost its line on the next imported page, even when the page
+  from the first import shows both. Now it keeps the line, unless that page has a password. Any other line that is left
+  out says what to do about it.
+
+### 🔬 The import reads the small print
+
+- **Gatus: two limits on one endpoint.** Of `[RESPONSE_TIME] < 100` and `[RESPONSE_TIME] < 900`, the last one won. Now
+  the stricter one does, as in Gatus. The same goes for `[CERTIFICATE_EXPIRATION]`.
+- **Gatus: a `*` inside `any()`** left the whole monitor out. It is now the plain character that Gatus takes it for. A
+  `${...}` placeholder in the name of a DNS query is named in the warnings.
+- **Uptime Kuma: upside down monitors.** `<= 5` became `< 6`, so an upside down monitor reported 5.5 as down. The
+  comparison is now exact. If what it compares with is too long for Wakebird, the monitor is left out by name: without
+  the comparison, it would call every good answer an outage.
+- **Fewer warnings about nothing.** A window or a page that is left out has no more advice about its days or its logo,
+  and a window that is over, switched off or has no days is not said to let alerts through.
+
+- **Days are days.** Ten monitors with 90 days each were "900 days of history" in the preview. They are 90.
+
+An exact DNS value in Gatus, such as `[BODY] == 1.1.1.1`, is still only looked for in the answer, so `1.1.1.10` passes
+too. The preview says so.
+
 ### Before you upgrade
 
 The first start adds one column to the database, and that does not rewrite the table.

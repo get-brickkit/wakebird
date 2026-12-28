@@ -367,6 +367,44 @@ export function dbOf(tables: Record<string, Record<string, unknown>[]>): Uint8Ar
     return bytes;
 }
 
+/** What the import page sends: the text or the file of another tool, or the login of a running Checkmate. */
+export type ImportForm = { source: string; file?: Uint8Array | string } & Record<
+    string,
+    string | Uint8Array | undefined
+>;
+/** The two steps of an import, as a person does them. */
+export const importsOf = (x: Opened, who: Account) => {
+    const upload = (fields: ImportForm) => {
+        const form = new FormData();
+        for (const [name, value] of Object.entries(fields))
+            if (name === "file") form.append(name, new File([value as BlobPart], "kuma.db"));
+            else if (value !== undefined) form.append(name, value as string);
+        return x.app.handle(
+            new Request("http://localhost/api/uptime/import-preview", {
+                method: "POST",
+                headers: { cookie: who.cookie, origin: ORIGIN },
+                body: form,
+            }),
+        );
+    };
+    const preview = async (fields: ImportForm) => {
+        const response = await upload(fields);
+        await expectStatus(response, 200);
+        return (await response.json()) as any;
+    };
+    const applyRaw = (token: string) => who.raw("/api/uptime/import-apply", { token });
+    const apply = async (token: string) => {
+        const response = await applyRaw(token);
+        await expectStatus(response, 200);
+        return (await response.json()) as any;
+    };
+    const run = async (fields: ImportForm) => {
+        const seen = await preview(fields);
+        return { seen, report: await apply(seen.token) };
+    };
+    return { upload, preview, apply, applyRaw, run };
+};
+
 const AGENT = {
     redirect: "http://localhost:33418/callback",
     resource: "http://localhost:5179/mcp",

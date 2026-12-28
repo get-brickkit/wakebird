@@ -6,7 +6,7 @@ import { EMAIL_UPDATES, PAGE_THEMES } from "../../../../schema";
 import { monitors } from "../monitor/monitors.table";
 import { statusPages } from "./status-pages.table";
 import { CORNERS, DESIGN_IDS, HISTORY, WIDTHS } from "../../../../../web/shared/designs";
-import { BrandColor, ImageUrl } from "../../shared";
+import { BrandColor, ImageUrl, ownRow } from "../../shared";
 import { statusPosts } from "../status-post/status-posts.table";
 import { statusSubscribers } from "../../tables/status-subscribers.table";
 import { Actor } from "../../actor";
@@ -127,8 +127,7 @@ export const statusPage = Brick.crud(uptime, {
     },
     hooks: {
         beforeCreate: function* ({ data, tx }) {
-            const org = (yield* Actor).org.id;
-            data.orgId = org;
+            const org = yield* ownRow(data);
             const taken: unknown[] = yield* tx
                 .select({ id: statusPages.id })
                 .from(statusPages)

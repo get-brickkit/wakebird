@@ -1,13 +1,15 @@
 import { describe, expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
+import { parseImport } from "../src/import";
 import { parseGatusConfig } from "../src/import-gatus";
+import { jsonQueryError } from "../src/logic";
 import { maintenance, monitors, statusPages } from "../src/schema";
 import { matchMonitors } from "../src/same-monitor";
 import { describeDatabase } from "./db";
-import { dbOf, open } from "./helpers";
+import { dbOf, fakeNet, importsOf, open, type ImportForm, unhurried } from "./helpers";
 
 type Row = Record<string, unknown>;
-type File = { source: string; text?: string; bytes?: Uint8Array };
+type File = ImportForm;
 
 const HOST = "example.com";
 const PAGE = "https://example.com/";
@@ -17,7 +19,7 @@ const yaml = (endpoints: Row[], more: Row = {}) => ({
 });
 const kuma = (monitor: Row[], more: Record<string, Row[]> = {}) => ({
     source: "uptime-kuma",
-    bytes: dbOf({ monitor: monitor.map((m) => ({ active: 1, ...m })), ...more }),
+    file: dbOf({ monitor: monitor.map((m) => ({ active: 1, ...m })), ...more }),
 });
 const dns = (id: number, name: string, type: string): Row => ({
     id,
@@ -148,23 +150,8 @@ const kumaTeam = (group: string, port: number): Row[] => [
 const setUp = async () => {
     const x = await open({ maxConnections: 1 });
     const ann = await x.signUp();
-    const preview = async (file: File) => {
-        const form = new FormData();
-        form.append("source", file.source);
-        if (file.text !== undefined) form.append("text", file.text);
-        if (file.bytes) form.append("file", new File([file.bytes as BlobPart], "kuma.db"));
-        const response = await x.app.handle(
-            new Request("http://localhost/api/uptime/import-preview", {
-                method: "POST",
-                headers: { cookie: ann.cookie, origin: "http://localhost:5179" },
-                body: form,
-            }),
-        );
-        return (await response.json()) as any;
-    };
     const run = async (file: File) => {
-        const seen = await preview(file);
-        const report = await ann.call("/api/uptime/import-apply", { token: seen.token });
+        const { seen, report } = await importsOf(x, ann).run(file);
         expect(report.errors).toEqual([]);
         return { seen, report, said: seen.warnings.join("\n") as string };
     };
@@ -172,7 +159,7 @@ const setUp = async () => {
     const names = async () => (await rows()).map((m) => m.name).sort();
     const edit = async (name: string, data: Row) =>
         x.db.update(monitors).set(data).where(eq(monitors.name, name));
-    return { x, ann, preview, run, rows, names, edit };
+    return { x, run, rows, names, edit };
 };
 const NEW = "New, though a monitor that is already there looks like it";
 const KEPT = "Already there with other settings";
@@ -452,6 +439,43 @@ describe("Gatus: what was said wrong without a word", () => {
     it("says that an exact DNS value is only looked for", () => {
         expect(record("[BODY] == 1.1.1.1")).toMatch(EXACT);
         expect(record("[BODY] == pat(*1.1.1.1*)")).not.toMatch(EXACT);
+    });
+
+    it("keeps the stricter of two limits, in any order", () => {
+        const spec = (conditions: string[]) =>
+            read({ name: "a", url: "https://example.com", conditions }).monitors.map((m) => [
+                m.spec.maxResponseMs,
+                m.spec.certWarnDays,
+            ]);
+        const limits = ["[RESPONSE_TIME] < 100", "[RESPONSE_TIME] < 900"];
+        expect(spec(limits)).toEqual([[100, undefined]]);
+        expect(spec(limits.toReversed())).toEqual([[100, undefined]]);
+        const days = ["[CERTIFICATE_EXPIRATION] > 240h", "[CERTIFICATE_EXPIRATION] > 48h"];
+        expect(spec(days)[1]).toEqual([undefined, 10]);
+        expect(spec(days.toReversed())[1]).toEqual([undefined, 10]);
+    });
+
+    it("names a placeholder in the name of a DNS query", () => {
+        const dnsOf = { "query-name": "${HOST}", "query-type": "A" };
+        expect(read({ name: "a", url: "1.1.1.1", dns: dnsOf }).warnings.join("\n")).toMatch(
+            /placeholder, which Gatus filled.*: a$/m,
+        );
+    });
+
+    it("takes a * in any() for the character that it is", async () => {
+        const text = yaml([{ name: "a", url: PAGE, conditions: ["[BODY].x == any(*, 2*)"] }]).text;
+        const plan = await parseImport(
+            { source: "gatus", text },
+            fakeNet({}, () => true),
+        );
+        expect(plan.skipped).toEqual([]);
+        const { jsonOp, jsonExpected } = plan.monitors[0]!.spec;
+        const fits = async (x: string) =>
+            !(await unhurried(
+                () => jsonQueryError(JSON.stringify({ x }), "x", jsonOp!, jsonExpected!),
+                (error) => error?.includes("was stopped") ?? false,
+            ));
+        expect([await fits("*"), await fits("2*"), await fits("22")]).toEqual([true, true, false]);
     });
 
     it("lets a certificate run to its last day when no condition is on it", () => {

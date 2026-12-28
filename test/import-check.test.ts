@@ -3,14 +3,16 @@ import { describe, expect, it } from "bun:test";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { eq } from "drizzle-orm";
 import { parseImport } from "../src/import";
+import { checkPlan } from "../src/import-check";
 import { parseCheckmate } from "../src/import-checkmate";
 import { parseGatusConfig } from "../src/import-gatus";
 import { parseKumaDb } from "../src/import-kuma";
 import { previewOf, type Plan } from "../src/import-plan";
 import { maintenance, monitors, statusPages } from "../src/schema";
 import { describeDatabase } from "./db";
-import { dbOf, fakeNet, open } from "./helpers";
+import { dbOf, fakeNet, importsOf, open, type Account } from "./helpers";
 
 type Row = Record<string, unknown>;
 const net = fakeNet({}, (address) => !address.startsWith("10."));
@@ -443,34 +445,37 @@ endpoints:
             monitor_maintenance: [{ id: 1, maintenance_id: 1, monitor_id: 1 }],
         });
         expect(left(large)).toContain("window:Firewall change:it has more than 100 monitors");
+        const monitors = inGroup.map((m) => ({ ...m, type: "ping", url: "a.example.com" }));
+        const start = "2027-08-01T01:00:00Z";
+        const end = "2027-08-01T03:00:00Z";
+        const off = { name: "Off", active: false, start, end, monitors: monitors.map((m) => m.id) };
+        const checked = await checkPlan(parseCheckmate({ monitors, maintenance: [off] }), net);
+        expect(left(checked)).toEqual(["window:Off:it is switched off"]);
         const text = `endpoints: [{ name: a, url: "tcp://a.example.com:99999" }]`;
         const [reason] = left(await parseImport({ source: "gatus", text }, net));
         expect(reason).toBe("monitor:a:its port is not one that Wakebird can use");
     });
 });
 
+const kumaImports = (x: Awaited<ReturnType<typeof open>>, who: Account) => {
+    const { preview, apply, run } = importsOf(x, who);
+    const form = (tables: Record<string, Row[]>) => ({ source: "uptime-kuma", file: dbOf(tables) });
+    return {
+        preview: (tables: Record<string, Row[]>) => preview(form(tables)),
+        run: (tables: Record<string, Row[]>) => run(form(tables)),
+        apply,
+    };
+};
+
 describeDatabase("a second import", () => {
     it("gives a window to the second monitor of one target only, so that it stays off the page of the first", async () => {
         const x = await open({ maxConnections: 1 });
         const ann = await x.signUp();
-        const preview = async (tables: Record<string, Row[]>) => {
-            const form = new FormData();
-            form.append("source", "uptime-kuma");
-            form.append("file", new File([dbOf(tables) as BlobPart], "kuma.db"));
-            const response = await x.app.handle(
-                new Request("http://localhost/api/uptime/import-preview", {
-                    method: "POST",
-                    headers: { cookie: ann.cookie, origin: "http://localhost:5179" },
-                    body: form,
-                }),
-            );
-            return (await response.json()) as any;
-        };
+        const { run } = kumaImports(x, ann);
         const twins = [site(1), site(2, { url: "https://s1.example.com/" })];
-        const { token } = await preview({ monitor: [site(1)] });
-        await ann.call("/api/uptime/import-apply", { token });
+        await run({ monitor: [site(1)] });
         const p = page(1, "a", 1);
-        const again = await preview({
+        const { seen } = await run({
             monitor: twins,
             status_page: [p.status_page],
             group: [p.group],
@@ -478,8 +483,7 @@ describeDatabase("a second import", () => {
             maintenance: [{ ...WINDOW, id: 1 }],
             monitor_maintenance: [{ id: 1, maintenance_id: 1, monitor_id: 2 }],
         });
-        expect(again.skipped).toEqual([]);
-        await ann.call("/api/uptime/import-apply", { token: again.token });
+        expect(seen.skipped).toEqual([]);
         const second = (await x.rows(monitors)).find((m: any) => m.name === "Site 2");
         expect((await x.rows(maintenance))[0].monitorIds).toEqual([second.id]);
     });
@@ -487,21 +491,7 @@ describeDatabase("a second import", () => {
     it("says before it runs what is there, what is new and what is made again, and publishes no window", async () => {
         const x = await open({ maxConnections: 1 });
         const ann = await x.signUp();
-        const importFile = async (tables: Record<string, Row[]>) => {
-            const form = new FormData();
-            form.append("source", "uptime-kuma");
-            form.append("file", new File([dbOf(tables) as BlobPart], "kuma.db"));
-            const response = await x.app.handle(
-                new Request("http://localhost/api/uptime/import-preview", {
-                    method: "POST",
-                    headers: { cookie: ann.cookie, origin: "http://localhost:5179" },
-                    body: form,
-                }),
-            );
-            const preview = (await response.json()) as any;
-            const report = await ann.call("/api/uptime/import-apply", { token: preview.token });
-            return { preview, report };
-        };
+        const { run } = kumaImports(x, ann);
         const p = page(1, "a", 1);
         const push = { id: 5, name: "Job", type: "push", active: 1 };
         // Its channel cannot be imported. That is no news for a monitor that is kept.
@@ -516,11 +506,11 @@ describeDatabase("a second import", () => {
             group: [p.group],
             monitor_group: [p.monitor_group],
         };
-        const first = await importFile(tables);
+        const first = await run(tables);
         expect(first.report.errors).toEqual([]);
-        expect(first.preview.warnings.join()).not.toContain("already there");
+        expect(first.seen.warnings.join()).not.toContain("already there");
 
-        const { preview, report } = await importFile({
+        const { seen: preview, report } = await run({
             ...phone,
             monitor: [site(1), site(2), push],
             maintenance: [{ ...WINDOW, id: 1 }],
@@ -529,7 +519,7 @@ describeDatabase("a second import", () => {
         expect(preview.warnings[0]).toBe(
             "1 of these monitors is already there and is kept. New: Site 2, Job. Push monitors, status pages and maintenance windows are always created again, so delete the copies you do not need.",
         );
-        expect(first.preview.warnings.join()).toContain("alert nobody");
+        expect(first.seen.warnings.join()).toContain("alert nobody");
         expect(preview.warnings.join()).not.toContain("alert nobody");
         expect(preview.skipped.filter((s: any) => s.kind !== "channel")).toEqual([]);
         expect(preview.windows).toEqual([
@@ -549,20 +539,7 @@ describeDatabase("a second import", () => {
     const setUp = async () => {
         const x = await open({ maxConnections: 1 });
         const ann = await x.signUp();
-        const preview = async (tables: Record<string, Row[]>) => {
-            const form = new FormData();
-            form.append("source", "uptime-kuma");
-            form.append("file", new File([dbOf(tables) as BlobPart], "kuma.db"));
-            const response = await x.app.handle(
-                new Request("http://localhost/api/uptime/import-preview", {
-                    method: "POST",
-                    headers: { cookie: ann.cookie, origin: "http://localhost:5179" },
-                    body: form,
-                }),
-            );
-            return (await response.json()) as any;
-        };
-        const apply = (token: string) => ann.call("/api/uptime/import-apply", { token });
+        const { preview, apply } = kumaImports(x, ann);
         const add = (id: number, name: string) =>
             ann.call("/api/uptime/monitor", {
                 name,
@@ -597,12 +574,12 @@ describeDatabase("a second import", () => {
             {
                 kind: "line",
                 name: "Site 1 (A)",
-                reason: "visitors would see the name of another monitor, which is already there",
+                reason: "visitors would see the name of another monitor, which is already there. Add it to the page yourself if they may",
             },
             {
                 kind: "line",
                 name: "Site 2 (A)",
-                reason: "visitors would see maintenance of the monitor that is already there",
+                reason: "visitors would see maintenance of the monitor that is already there. Add it to the page yourself if they may",
             },
         ]);
         await apply(seen.token);
@@ -681,5 +658,44 @@ describeDatabase("a second import", () => {
             "Your monitors will alert during this maintenance. Add a window yourself, or pause the monitors for that time: Firewall change",
         );
         void x;
+    });
+
+    const shownPage = {
+        ...threeLines,
+        monitor: [site(1), site(2), { id: 3, name: "Job", type: "push", active: 1 }],
+        maintenance: [{ ...WINDOW, id: 1 }],
+        monitor_maintenance: [{ id: 1, maintenance_id: 1, monitor_id: 1 }],
+        maintenance_status_page: [{ id: 1, maintenance_id: 1, status_page_id: 1 }],
+    };
+
+    it("keeps a window public when the earlier import had to give the page another address", async () => {
+        const { x, ann, preview, apply } = await setUp();
+        const bob = await x.signUp();
+        await bob.call("/api/uptime/status-page", { title: "Bob", slug: "a", groups: [] });
+        // The address "a" is taken, and so is the one that is made from the title.
+        await apply((await preview(shownPage)).token);
+        const mine = (await x.rows(statusPages)).filter((p: any) => p.orgId === ann.orgId);
+        expect(mine).toHaveLength(1);
+        expect(mine[0].slug).toMatch(/^a-[a-z0-9]{1,5}$/);
+        expect((await preview(shownPage)).windows).toMatchObject([{ showOnStatusPages: true }]);
+
+        // With another monitor on it, it can be a page that a person made.
+        const other = await ann.call("/api/uptime/monitor", { name: "X", url: "https://x.co/" });
+        const groups = [...mine[0].groups, { name: "More", monitorIds: [other.id] }];
+        await ann.call(`/api/uptime/status-page/${mine[0].id}`, { data: { groups } }, "PATCH");
+        expect((await preview(shownPage)).windows).toMatchObject([{ showOnStatusPages: false }]);
+    });
+
+    it("keeps the lines that visitors of the earlier page see already, unless it has a password", async () => {
+        const { x, ann, preview, apply, plan } = await setUp();
+        await apply((await preview(threeLines)).token);
+        const [made] = await x.rows(monitors);
+        await x.db.update(monitors).set({ name: "Renamed here" }).where(eq(monitors.id, made.id));
+        await plan(made.id, "Repair that is public already");
+        expect((await preview(threeLines)).skipped).toEqual([]);
+
+        const [page] = await x.rows(statusPages);
+        await ann.call("/api/uptime/set-page-password", { id: page.id, password: "secret-1" });
+        expect((await preview(threeLines)).skipped).toMatchObject([{ kind: "line" }]);
     });
 });
