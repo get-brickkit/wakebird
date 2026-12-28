@@ -33,6 +33,7 @@ import {
     holdBack,
     logAll,
     loggedOf,
+    mailBackoff,
     mustWait,
     putBack,
     release,
@@ -199,13 +200,13 @@ const canEnd = (e: NotifyFailed) =>
     !e.rejected && !e.permanent && !e.limited && e.told !== "some" && e.told !== "maybe";
 
 /**
- * What a try that failed does to its alert. One that the service refuses for good, or may have, has 8 tries. Any other
- * keeps its hour, whatever the others do, and once it failed while others got through, it comes in its own time: in a
+ * What a try that failed does to its alert. One that the service refuses for good, or may have, has 8 tries, and those of
+ * a mail that may have arrived take an hour. Any other keeps its hour, whatever the others do, and once it failed while others got through, it comes in its own time: in a
  * rush it would only fail again.
  */
 export const afterFailure = (
     pace: ChannelPace,
-    channelId: string,
+    { id: channelId, kind }: Pick<Channel, "id" | "kind">,
     { key, attempts, failing }: { key: string; attempts: number; failing?: Failing },
     failed: readonly NotifyFailed[],
     went: Went,
@@ -221,7 +222,9 @@ export const afterFailure = (
     const anew = goesOn || pace.uses(channelId, key);
     if (!failed.some(canEnd)) {
         const dead = anew && attempts >= ALERT_ATTEMPTS;
-        const set = goesOn ? { set: { notBefore: now + backoff(attempts) } } : {};
+        const isMaybeMailed = kind === "email" && failed.some((e) => e.told === "maybe");
+        const wait = isMaybeMailed ? mailBackoff(attempts) : backoff(attempts);
+        const set = goesOn ? { set: { notBefore: now + wait } } : {};
         return { counts: anew, dead, ...set };
     }
     // Not from before the server started: while it was off, nothing was tried.
@@ -300,7 +303,7 @@ const waitForChannel = (
     const { attempts, payload } = row;
     const after = afterFailure(
         pace,
-        channel.id,
+        channel,
         { key, attempts, failing: payload.failing },
         failed,
         went,

@@ -21,7 +21,14 @@ import {
     type Part,
 } from "../../../last-failure";
 import type { Trouble } from "../../../pace";
-import { backoff, olderNoticeWaits, putBack, tryOf, type Failing } from "../../../waiting-alerts";
+import {
+    backoff,
+    mailBackoff,
+    olderNoticeWaits,
+    putBack,
+    tryOf,
+    type Failing,
+} from "../../../waiting-alerts";
 import { Db, Pace, Smtp } from "../context";
 import { ownersOf } from "../helpers";
 import { q } from "../shared";
@@ -171,7 +178,7 @@ export const notifyLocation = uptime.listener({
                                 if (failed.length === 0) return;
                                 after = afterFailure(
                                     pace,
-                                    channel.id,
+                                    channel,
                                     { key: row.id, attempts: row.attempts, failing: p.failing },
                                     failed,
                                     went,
@@ -260,8 +267,16 @@ export const notifyLocation = uptime.listener({
         // An address that is refused for good counts as told.
         const again = failed.some((result) => !result.permanent);
         if (!channel) {
-            if (again) return yield* Effect.fail(new NotifyFailed({ reason }));
-            return;
+            if (!again) return;
+            // After the last try Brick gives it up.
+            if (delivery.attempt >= ALERT_ATTEMPTS)
+                return yield* Effect.fail(new NotifyFailed({ reason }));
+            const at = (yield* Clock.currentTimeMillis) + mailBackoff(delivery.attempt);
+            yield* putBack(db, row, { at, counts: true, reason });
+            yield* Effect.logError(
+                `[uptime] Mail about a location not sent (attempt ${delivery.attempt}): ${reason}`,
+            );
+            return yield* Effect.interrupt;
         }
         if (again) {
             const at = Math.max(

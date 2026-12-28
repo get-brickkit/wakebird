@@ -25,6 +25,7 @@ import {
     locations,
     monitors,
 } from "../src/schema";
+import { outbox } from "../src/services/uptime/tables/outbox.table";
 import { isRefusedAddress } from "../src/ssrf";
 import { countVotes, decide, type Votes } from "../src/votes";
 import postgres from "postgres";
@@ -1841,6 +1842,25 @@ suite("a location that stops calling", () => {
             await silence();
             expect(await failure()).toBeNull();
         }
+    });
+
+    it("spreads the 8 tries of the owners' mail over an hour", async () => {
+        const waits: number[] = [];
+        const { x, fra, box } = await mailing(() => no(), { dispatch: { timer: false } });
+        await fra.call();
+        await x.sweep(later());
+        await x.app.events!.drain();
+        for (let i = 0; i < 20; i++) {
+            const [row] = (await x.rows(outbox)) as (typeof outbox.$inferSelect)[];
+            if (row!.status !== "pending") break;
+            waits.push(Math.round((row!.availableAt.getTime() - Date.now()) / 1000));
+            await x.next();
+        }
+        expect(box.tries).toBe(8);
+        const expected = [10, 60, 240, 600, 900, 900, 900];
+        expect(waits).toHaveLength(expected.length);
+        for (const [i, wait] of waits.entries())
+            expect(Math.abs(wait - expected[i]!)).toBeLessThan(6);
     });
 
     it("shows no failure for a hiccup that a retry repaired", async () => {
