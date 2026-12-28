@@ -542,7 +542,7 @@ const tellMany = (
         for (const rows of alike.values())
             yield* release(db, rows, claimedAt, laters.get(rows[0]!.id)!);
         const dead = current.find((row) => laters.get(row.id)!.dead || laters.get(row.id)!.show);
-        const shown = e.permanent ? "" : shownAs(trouble, dead !== undefined);
+        const shown = e.stopped ? null : e.permanent ? "" : shownAs(trouble, dead !== undefined);
         if (shown !== null) yield* fail(dead ?? self, reason + shown);
         return laters.get(self.id) ?? "done";
     });

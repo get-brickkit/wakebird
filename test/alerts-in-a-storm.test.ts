@@ -1236,6 +1236,26 @@ describeDatabase("alerts in a storm", () => {
         });
     });
 
+    it("does not blame the channel for a message about many that a stop cut off", async () => {
+        const s = await storm({ chat: "slack" }, { dispatch: { timer: false } });
+        const service = s.services.chat!;
+        const reason = "the app stopped before the answer";
+        let shown: { reason: string } | null = null;
+        service.answer = () =>
+            service.calls < 8
+                ? boom
+                : service.calls === 8
+                  ? Effect.fail(new NotifyFailed({ reason, told: "maybe", stopped: true }))
+                  : Effect.promise(async () => {
+                        shown ??= (await s.channel("chat")).lastFailure;
+                    });
+        await s.waiting(await s.add(12));
+        while (service.calls < 9) await s.next();
+        expect(shown).toMatchObject({ reason: "boom" });
+        await s.x.settle();
+        expect((await s.logged("chat")).length).toBe(12);
+    });
+
     it("gives up at the eighth try all that were in the message", async () => {
         const s = await storm({ chat: "slack" }, { dispatch: { timer: false } });
         s.services.chat!.answer = () =>
