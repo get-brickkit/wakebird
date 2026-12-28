@@ -107,6 +107,20 @@ const CUT = "Longer than Wakebird allows, so the end was cut off";
 export const NOT_COMPARED =
     "The expected value cannot be used in Wakebird, so the answer is not compared";
 export const SWITCHED_OFF = "it is switched off";
+export const IS_OVER = "it is over";
+export const NO_START = "it has no valid start and end";
+export const NO_WEEKDAYS = "it has no weekdays";
+export const NO_MONTH_DAYS = "it has no days of the month";
+export const NO_MONITORS = "none of its monitors can be imported";
+/** Why a maintenance window that is left out would not have held back an alert before either. */
+export const NEVER_RUNS: ReadonlySet<string> = new Set([
+    SWITCHED_OFF,
+    IS_OVER,
+    NO_START,
+    NO_WEEKDAYS,
+    NO_MONTH_DAYS,
+    NO_MONITORS,
+]);
 export const NOT_PUBLISHED = "it is not published, and in Wakebird anyone could open it";
 
 /**
@@ -258,6 +272,22 @@ export const withoutEqual = (op: string, expected: string): [op: string, expecte
     return op === "<=" ? ["<", String(Math.floor(n) + 1)] : [">", String(Math.ceil(n) - 1)];
 };
 
+/** The number right after this one, or right before it: `x <= 5` is the same as `x < numberAfter(5)`. */
+const numberNextTo = (n: number, isAfter: boolean) => {
+    if (n === 0) return isAfter ? Number.MIN_VALUE : -Number.MIN_VALUE;
+    const bits = new BigInt64Array(new Float64Array([n]).buffer);
+    bits[0]! += n > 0 === isAfter ? 1n : -1n;
+    return new Float64Array(bits.buffer)[0]!;
+};
+/** For a monitor that is up when the comparison fails. Any value more that passes it would be a false alarm. */
+export const withoutEqualExact = (op: string, expected: string): [op: string, expected: string] => {
+    const n = num(expected);
+    if (n === null || (op !== "<=" && op !== ">=")) return [op, expected];
+    return op === "<="
+        ? ["<", String(numberNextTo(n, true))]
+        : [">", String(numberNextTo(n, false))];
+};
+
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const NAMED: Record<string, string> = {
     grey: "#6b7280",
@@ -313,7 +343,7 @@ export function previewOf(plan: Plan) {
             channels: plan.channels.length,
             pages: plan.statusPages.length,
             windows: plan.maintenance.length,
-            historyDays: plan.history.length,
+            historyDays: new Set(plan.history.map((d) => d.day)).size,
         },
         monitors: plan.monitors.map((m) => ({
             name: m.spec.name ?? "",

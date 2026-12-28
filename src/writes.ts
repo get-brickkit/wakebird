@@ -147,6 +147,19 @@ export const slugOf = (title: string) =>
         .slice(0, 50)
         .replace(/-+$/, "") || "status";
 
+/** An address for a page whose own one is taken. */
+const anotherSlug = (base: string) =>
+    `${base.slice(0, 44)}-${Math.random().toString(36).slice(2, 7)}`;
+/** Whether a page with this title and no address of its own can have got this one. */
+export const isSlugFor = (slug: string, title: string) => {
+    const base = slugOf(title);
+    const start = `${base.slice(0, 44)}-`;
+    return (
+        slug === base ||
+        (slug.startsWith(start) && /^[a-z0-9]{1,5}$/.test(slug.slice(start.length)))
+    );
+};
+
 const channelName = (kind: string) => (kind[0]!.toUpperCase() + kind.slice(1)).replace("_", " ");
 export type ChannelInput = string | Record<string, string>;
 export type Alert = Partial<Record<ChannelKind, ChannelInput>>;
@@ -275,10 +288,7 @@ export function createWriteApi({ db, baseURL }: { db: any; baseURL: string }) {
             const explicit = data.slug !== undefined;
             const base = data.slug ?? slugOf(data.title);
             for (let attempt = 0; ; attempt++) {
-                const slug =
-                    attempt === 0
-                        ? base
-                        : `${base.slice(0, 44)}-${Math.random().toString(36).slice(2, 7)}`;
+                const slug = attempt === 0 ? base : anotherSlug(base);
                 try {
                     const made = await call("statusPage.create", { ...data, slug });
                     if (password) await call("setPagePassword", { id: made.id, password });

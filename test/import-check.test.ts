@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { eq } from "drizzle-orm";
 import { parseImport } from "../src/import";
 import { parseCheckmate } from "../src/import-checkmate";
 import { parseGatusConfig } from "../src/import-gatus";
@@ -566,12 +567,12 @@ describeDatabase("a second import", () => {
             {
                 kind: "line",
                 name: "Site 1 (A)",
-                reason: "visitors would see the name of another monitor, which is already there",
+                reason: "visitors would see the name of another monitor, which is already there. Add it to the page yourself if they may",
             },
             {
                 kind: "line",
                 name: "Site 2 (A)",
-                reason: "visitors would see maintenance of the monitor that is already there",
+                reason: "visitors would see maintenance of the monitor that is already there. Add it to the page yourself if they may",
             },
         ]);
         await apply(seen.token);
@@ -650,5 +651,44 @@ describeDatabase("a second import", () => {
             "Your monitors will alert during this maintenance. Add a window yourself, or pause the monitors for that time: Firewall change",
         );
         void x;
+    });
+
+    const shownPage = {
+        ...threeLines,
+        monitor: [site(1), site(2), { id: 3, name: "Job", type: "push", active: 1 }],
+        maintenance: [{ ...WINDOW, id: 1 }],
+        monitor_maintenance: [{ id: 1, maintenance_id: 1, monitor_id: 1 }],
+        maintenance_status_page: [{ id: 1, maintenance_id: 1, status_page_id: 1 }],
+    };
+
+    it("keeps a window public when the earlier import had to give the page another address", async () => {
+        const { x, ann, preview, apply } = await setUp();
+        const bob = await x.signUp();
+        await bob.call("/api/uptime/status-page", { title: "Bob", slug: "a", groups: [] });
+        // The address "a" is taken, and so is the one that is made from the title.
+        await apply((await preview(shownPage)).token);
+        const mine = (await x.rows(statusPages)).filter((p: any) => p.orgId === ann.orgId);
+        expect(mine).toHaveLength(1);
+        expect(mine[0].slug).toMatch(/^a-[a-z0-9]{1,5}$/);
+        expect((await preview(shownPage)).windows).toMatchObject([{ showOnStatusPages: true }]);
+
+        // With another monitor on it, it can be a page that a person made.
+        const other = await ann.call("/api/uptime/monitor", { name: "X", url: "https://x.co/" });
+        const groups = [...mine[0].groups, { name: "More", monitorIds: [other.id] }];
+        await ann.call(`/api/uptime/status-page/${mine[0].id}`, { data: { groups } }, "PATCH");
+        expect((await preview(shownPage)).windows).toMatchObject([{ showOnStatusPages: false }]);
+    });
+
+    it("keeps the lines that visitors of the earlier page see already, unless it has a password", async () => {
+        const { x, ann, preview, apply, plan } = await setUp();
+        await apply((await preview(threeLines)).token);
+        const [made] = await x.rows(monitors);
+        await x.db.update(monitors).set({ name: "Renamed here" }).where(eq(monitors.id, made.id));
+        await plan(made.id, "Repair that is public already");
+        expect((await preview(threeLines)).skipped).toEqual([]);
+
+        const [page] = await x.rows(statusPages);
+        await ann.call("/api/uptime/set-page-password", { id: page.id, password: "secret-1" });
+        expect((await preview(threeLines)).skipped).toMatchObject([{ kind: "line" }]);
     });
 });

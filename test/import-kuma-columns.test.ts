@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseKumaDb } from "../src/import-kuma";
+import { previewOf } from "../src/import-plan";
 
 /**
  * The databases of a real Uptime Kuma 1.23.17 and 2.5.13. Each server ran from its git tag, made its tables itself and
@@ -198,6 +199,9 @@ describe("the database of a real Uptime Kuma", () => {
             expect(plan.history.filter((d) => d.monitorRef === ref)).toEqual([
                 { monitorRef: ref, day: "2026-12-28", total: 3, up: 2, latencySum: 60 },
             ]);
+            // Each monitor has a row of its own for the one day.
+            expect(plan.history.length).toBeGreaterThan(5);
+            expect(previewOf(plan).counts.historyDays).toBe(1);
         }
     });
 });

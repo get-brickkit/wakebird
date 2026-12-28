@@ -168,7 +168,7 @@ function acceptedStatus(
     return ranges.map(([lo, hi]) => (lo === hi ? `${lo}` : `${lo}-${hi}`)).join(",");
 }
 
-const REGEX_CHARS = /[.+?^${}()|[\]\\]/g;
+const REGEX_CHARS = /[.*+?^${}()|[\]\\]/g;
 const patToRegex = (pat: string) =>
     `^${pat
         .split("*")
@@ -199,24 +199,25 @@ function conditions(losses: Losses, name: string, spec: MonitorSpec, list: unkno
                   ? null
                   : secs * 1000;
             if (value !== null && (op === "<" || op === "<=") && spec.type !== "cert")
-                spec.maxResponseMs = losses.fit(
-                    Math.round(value),
-                    0,
-                    60_000,
-                    name,
-                    "milliseconds to answer",
+                // Gatus wants all of its conditions, so of two of a kind the stricter one counts.
+                spec.maxResponseMs = Math.min(
+                    spec.maxResponseMs ?? Infinity,
+                    losses.fit(Math.round(value), 0, 60_000, name, "milliseconds to answer"),
                 );
             else drop();
         } else if (key === "[CERTIFICATE_EXPIRATION]") {
             const secs = durationSec(unwrap(right));
             const watched = spec.type === "cert" || /^https:/i.test(spec.url ?? "");
             if (secs !== null && (op === ">" || op === ">=") && watched)
-                certDays = losses.fit(
-                    Math.ceil(secs / 86_400),
-                    0,
-                    365,
-                    name,
-                    "days before a certificate expires",
+                certDays = Math.max(
+                    certDays ?? 0,
+                    losses.fit(
+                        Math.ceil(secs / 86_400),
+                        0,
+                        365,
+                        name,
+                        "days before a certificate expires",
+                    ),
                 );
             else drop();
         } else if (key === "[CONNECTED]" || key === "[DNS_RCODE]") {
@@ -473,7 +474,7 @@ export function parseGatusConfig(yamlText: string): Plan {
             const skip = (reason: string) =>
                 void plan.skipped.push({ kind: "monitor", name: label, reason });
 
-            for (const text of [url, str(e.body), JSON.stringify([e.headers, e.conditions])])
+            for (const text of [url, str(e.body), JSON.stringify([e.headers, e.conditions, e.dns])])
                 if (ENV.test(text))
                     losses.add(
                         "Monitors with a ${...} placeholder, which Gatus filled from the environment. Put in the real value yourself, or add the monitor if it is left out",
