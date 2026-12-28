@@ -297,7 +297,7 @@ Every kind sends the same four notices: down, still down (a reminder), up and te
 
 ## When many monitors go down at once
 
-The first five alerts go out at once, one for each monitor. When more than five others wait for the same channel, they go out as one message. It has the number of monitors, up to 20 names and a link to the dashboard. Monitors that are back up have a count and a list of their own, and so do outages that ended for another reason, such as an Alertmanager alert that was dropped without a repeat. If more monitors follow, the next message comes after about 10 seconds. A service that breaks on such a message (HTTP 5xx, twice) but takes a single alert gets them one by one.
+The first five alerts go out at once, one for each monitor. When more than five others wait for the same channel, they go out as one message. Fewer go out together, one for each monitor. It has the number of monitors, up to 20 names and a link to the dashboard. Monitors that are back up have a count and a list of their own, and so do outages that ended for another reason, such as an Alertmanager alert that was dropped without a repeat. If more monitors follow, the next message comes after about 10 seconds. A service that breaks on such a message (HTTP 5xx, twice) but takes a single alert gets them one by one.
 
 An alert about one monitor that comes more than 5 minutes late says when it was: "went down at 14:05 UTC". A message about many monitors has no time in it.
 
@@ -307,11 +307,11 @@ Each channel has its own line. One that is slow or broken does not hold up the o
 
 ## When an alert does not arrive
 
-Wakebird tries again until the channel works, for up to an hour. While a channel fails, one alert at a time asks it: after 1 second, then 2, 4 and so on, and at least once a minute. The other alerts for that channel wait, and all of them go as soon as one gets through. When a service answers that it gets too many messages (HTTP 429), Wakebird waits as long as the service asks, but at most 5 minutes.
+Wakebird tries again until the channel works, for up to an hour. While a channel fails, one alert at a time asks it: after 1 second, then 2, 4 and so on. An alert that the channel has not been sent yet asks within a minute. Alerts that it was sent already ask up to 5 minutes apart, because a service that answers with an error may have taken them all the same: one alert can reach such a service about 20 times in the hour. The other alerts for that channel wait, and all of them go as soon as one gets through. When a service answers that it gets too many messages (HTTP 429), Wakebird waits as long as the service asks, but at most 5 minutes.
 
 An alert is given up when it has waited for an hour since the channel began to fail or to refuse. A restart of Wakebird starts that hour again. An alert that fails while others get through is given up after 8 tries.
 
-A service can take an alert and not answer within 10 seconds, such as a webhook that opens a ticket first. Wakebird cannot know whether it has the alert, so it sends that one again, up to 8 times in about 4 minutes, and does not hold up the others. **Such a webhook can get the same alert up to 8 times.** Let it answer first and do its work after that, or have it skip an alert that it knows: \`monitor.id\`, \`event\` and \`at\` are the same each time.
+A service can take an alert and not answer within 10 seconds, such as a webhook that opens a ticket first. Wakebird cannot know whether it has the alert, so it sends that one again, up to 8 times, and does not hold up the others. For one alert that takes about 4 minutes, and for 100 at once about 8. "Up" comes after the last of these tries, so it can be that much later. A service that takes the alert and closes the connection without an answer gets its 8 tries in about 16 minutes, because it may only be starting. **Such a webhook can get the same alert up to 8 times.** Let it answer first and do its work after that, or have it skip an alert that it knows: \`monitor.id\`, \`event\` and \`at\` are the same each time.
 
 When a service does not take one message about many monitors (HTTP 400, 413 or 422), a name in it may be the reason. The monitors it named then get an alert each, and the others go out together.
 

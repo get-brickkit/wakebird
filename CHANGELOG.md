@@ -8,6 +8,46 @@ wakebird.dev/changelog is made from this file, without the unreleased text.
 
 ## Unreleased
 
+## Unreleased
+
+**Wakebird learned when to stop knocking, and when to walk in with everybody at once.**
+
+### 🚪 Knock, knock. Knock, knock. Knock, knock.
+
+A webhook that opened your ticket and then answered with an error (HTTP 5xx) looked broken, so Wakebird sent the same
+alert again. And again. Up to 66 times in an hour, and you closed 66 tickets.
+
+Now an alert that the service was sent already comes back after 1 second, then 2, 4 and so on, up to 5 minutes apart:
+about 20 times in an hour. An alert that it has not been sent yet still asks within a minute.
+
+The price: when such a service works again and no new alert comes, the ones that wait can reach it up to 5 minutes later,
+and not one.
+
+### 📞 It hung up on us
+
+A service that takes an alert and closes the connection without a word may have it, or may only be starting. Wakebird
+now sends that alert up to 8 times in about 16 minutes, and the other alerts no longer wait behind it. Before, it kept
+trying for an hour. If the service hangs up on all 8 tries, that alert is given up and the channel says so.
+
+### 🐌 Slow chat, short queue
+
+When 6 to 10 monitors went down at once and your chat took 2 seconds for each message, the last alerts queued politely,
+one at a time, for up to 14 seconds. Now they go together.
+
+### 📭 "Not every owner" meant nobody
+
+When no owner got the mails about two silent locations, the line above your monitors said "Not every owner got the
+mails". True, in the way that not every penguin can fly. Now it says that the mails were not delivered.
+
+### 🧮 About 4 minutes, give or take 4
+
+The docs said that a service that never answers gets its 8 tries in about 4 minutes. We measured: about 4 minutes for
+one alert, and about 8 when 100 monitors go down at once. "Up" can come that much later. The docs now say so.
+
+### Before you upgrade
+
+Nothing to prepare.
+
 ## 0.2.5 (2026-12-28)
 
 **Wakebird now lets you in, lets you invite your friends, and lets you take our name off the door.**
