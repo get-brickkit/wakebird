@@ -26,6 +26,34 @@ describeDatabase("the test harness", () => {
         }
     });
 
+    it("takes no setting of the app from the shell", async () => {
+        // Read by the code in each of the ways it has, and not all of them written down in .env.example.
+        const settings = {
+            UPTIME_EDITION: "self-hosted",
+            UPTIME_STATIC_DIR: "elsewhere",
+            WAKEBIRD_ROLE: "worker",
+            WAKEBIRD_OFFLINE_AFTER_SEC: "1",
+            GOOGLE_CLIENT_SECRET: "from-the-shell",
+            SSO_DEFAULT_ROLE: "admin",
+            BACKUP_KEEP_DAILY: "1",
+            PGSSLMODE: "require",
+            BRICK_ROLE: "worker",
+            PORT: "1",
+        };
+        const child = Bun.spawn([process.execPath, "test", "./test/fixtures/settings.ts"], {
+            cwd: join(import.meta.dir, ".."),
+            env: { ...process.env, ...settings, NODE_ENV: "production" },
+            stdout: "pipe",
+            stderr: "pipe",
+            timeout: 45_000,
+        });
+        const [output, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
+        const seen = JSON.parse(/^SEEN (.*)$/m.exec(output)![1]!) as Record<string, string>;
+        expect(Object.keys(settings).filter((name) => name in seen)).toEqual([]);
+        expect(seen).toMatchObject({ NODE_ENV: "test", TEST_DATABASE_URL, PATH: process.env.PATH });
+        expect(code).toBe(0);
+    });
+
     it("closes the app of a test that is run again and again", async () => {
         const child = Bun.spawn(
             [process.execPath, "test", "--rerun-each", "8", "./test/fixtures/repeated.ts"],

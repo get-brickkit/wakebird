@@ -19,6 +19,7 @@ const SLOWEST = [
     "locations-killed.test.ts",
     "locations-late.test.ts",
     "locations-process.test.ts",
+    "locations-release.test.ts",
     "accounts.test.ts",
     "harness.test.ts",
     "subscribers.test.ts",
@@ -98,7 +99,7 @@ async function claimDatabases() {
         // Side by side: each may wait for a checkpoint of the server, and together they wait for the same one.
         await Promise.all(
             all
-                .flatMap((part) => [part, `${part}_migration`])
+                .flatMap((part) => [part, `${part}_migration`, `${part}_release`])
                 .map((name) =>
                     drops.unsafe(
                         `DROP DATABASE IF EXISTS "${name.replaceAll('"', '""')}" WITH (FORCE)`,

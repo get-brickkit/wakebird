@@ -106,6 +106,25 @@ export async function watchDatabase(): Promise<void> {
     }, 2_000).unref();
 }
 
+/**
+ * An empty database beside the test database, for a server of another release to fill with its own schema. `bun run
+ * test` drops it at the end.
+ */
+export async function releaseDatabase(): Promise<string> {
+    const url = new URL(TEST_DATABASE_URL!);
+    const name = `${nameOf(url.href).slice(0, 55)}_release`;
+    const root = connect(adminOf(url.href));
+    try {
+        const quoted = `"${name.replaceAll('"', '""')}"`;
+        await root.unsafe(`DROP DATABASE IF EXISTS ${quoted} WITH (FORCE)`);
+        await root.unsafe(`CREATE DATABASE ${quoted}`);
+    } finally {
+        await root.end();
+    }
+    url.pathname = `/${name}`;
+    return url.href;
+}
+
 let migrated = false;
 
 export async function prepareDatabase(): Promise<string> {

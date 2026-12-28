@@ -1,9 +1,32 @@
 import { afterAll, afterEach } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEachTest } from "./after-each";
-import { watchDatabase } from "./db";
+import { TEST_DATABASE_URL, watchDatabase } from "./db";
+
+// A setting of the app in the shell, or in .env, would change what a test sees: each test sets what it needs. The
+// names are all that the code or .env.example mentions, so a new setting needs no list here.
+const root = join(import.meta.dir, "..");
+const code = [".env.example", ...new Bun.Glob("src/**/*.ts").scanSync(root)]
+    .map((file) => readFileSync(join(root, file), "utf8"))
+    .join("\n");
+const named = new Set<string>(code.match(/\b[A-Z][A-Z0-9_]*\b/g));
+// The code puts some names together, such as `${prefix}_CLIENT_ID`.
+const endings = code.match(/(?<=\})_[A-Z0-9_]+(?=`)/g) ?? [];
+const isSetting = (name: string) =>
+    named.has(name) ||
+    endings.some((end) => name.endsWith(end) && named.has(name.slice(0, -end.length))) ||
+    // Read by the framework.
+    name === "PORT" ||
+    name.startsWith("BRICK_");
+/** What the machine and the tests need, though the code names some of it. */
+const KEPT = /^(PATH|HOME|USER|USERNAME|CI|TEST_DATABASE_URL|NODE_EXTRA_CA_CERTS|PG(?!SSL).*)$/;
+for (const name of Object.keys(process.env))
+    if (isSetting(name) && !KEPT.test(name)) delete process.env[name];
+process.env.NODE_ENV = "test";
+// "./db" read it before the loop, maybe from DATABASE_URL, and a child test run needs it too.
+if (TEST_DATABASE_URL) process.env.TEST_DATABASE_URL = TEST_DATABASE_URL;
 
 await watchDatabase();
 afterEach(async () => {
@@ -11,9 +34,11 @@ afterEach(async () => {
 });
 
 // Generated and not in git. `bun run test` makes it, and `bun test` alone in a fresh checkout would not find it.
-if (!existsSync(join(import.meta.dir, "../_brick/contract.ts"))) {
+if (!existsSync(join(root, "_brick/contract.ts"))) {
     const made = Bun.spawnSync([process.execPath, "run", "contract"], {
-        cwd: join(import.meta.dir, ".."),
+        cwd: root,
+        // Without it a child gets the environment as it was before the settings were cleared.
+        env: process.env,
     });
     if (!made.success) {
         console.error(
