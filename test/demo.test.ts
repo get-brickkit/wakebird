@@ -6,7 +6,7 @@ import { join } from "node:path";
 import postgres from "postgres";
 import { DEMO_EMAIL, refusal, seed } from "../scripts/demo";
 import { checks, incidents, maintenance, monitors, user } from "../src/db-schema";
-import { Probe } from "../src/probe";
+import { Probe, ProbeFailed } from "../src/probe";
 import { statusOf } from "../web/domain";
 import type { MonitorView } from "../web/shared/monitor-view";
 import { DATABASE_TIMEOUT_MS, describeDatabase, migrate, TEST_DATABASE_URL } from "./db";
@@ -206,6 +206,45 @@ describeDatabase("the demo data", () => {
             ["email", "monitor.up"],
             ["slack", "monitor.up"],
         ]);
+    });
+
+    it("drops an older Check now that ends after a newer one, on a sample monitor too", async () => {
+        const url = at(await fresh("demo"));
+        const { state } = await run(url);
+        const asked = Promise.withResolvers<void>();
+        const released = Promise.withResolvers<void>();
+        let looks = 0;
+        // The first look fails, and only after the second has passed.
+        const probe = Layer.succeed(Probe, {
+            http: () =>
+                Effect.suspend(() => {
+                    if (looks++ > 0)
+                        return Effect.succeed({
+                            status: 200,
+                            body: "",
+                            latencyMs: 5,
+                            timing: null,
+                        });
+                    asked.resolve();
+                    return Effect.andThen(
+                        Effect.promise(() => released.promise),
+                        Effect.fail(new ProbeFailed({ reason: "connection refused" })),
+                    );
+                }),
+        } as any);
+        const app = await open({ databaseUrl: url, probe });
+        const cookie = state.cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+        const checkNow = () => app.send("/api/uptime/check", "POST", { id: "demo-m1" }, { cookie });
+
+        const older = checkNow();
+        await asked.promise;
+        await Bun.sleep(5);
+        expect((await checkNow()).status).toBe(200);
+        released.resolve();
+        expect((await older).status).toBe(200);
+
+        const [website] = await app.db.select().from(monitors).where(eq(monitors.id, "demo-m1"));
+        expect(website!.state).toBe("up");
     });
 
     it("adds one example of each problem state, and they hold while the app runs", async () => {

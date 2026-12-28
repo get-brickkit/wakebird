@@ -53,6 +53,8 @@ async function main() {
     mkdirSync(out, { recursive: true });
 
     const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
+    // Only what was added is removed: after a refusal nothing may be written, and its reason must be what is said.
+    let added = false;
     try {
         for (const scheme of SCHEMES) {
             // Fresh for each, so that both themes show the same ages: "Down for 4 min" in the one, and in the other.
@@ -61,11 +63,12 @@ async function main() {
                 password: process.env.DEMO_PASSWORD || undefined,
             });
             await addThemePages();
+            added = true;
             await shoot(browser, state, scheme);
         }
     } finally {
         await browser.close();
-        await removeThemePages();
+        if (added) await removeThemePages();
     }
 }
 

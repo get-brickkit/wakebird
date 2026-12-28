@@ -510,10 +510,9 @@ export function createChecks(deps: {
                 .where(eq(monitors.id, seen.id))
                 .for("update") as Effect.Effect<MonitorRow[], Error>;
             if (!m) return;
-            // A sweep's `now` is from when it began, so the clock is asked as well.
-            const held = isHeld(m, Math.max(now, Date.now()));
-            if (!held && m.lastCheckedAt !== null && now < m.lastCheckedAt) return;
-            if (alreadyCounted(yield* lastRun(m), outcome)) return;
+            const lastAt = yield* lastRun(m);
+            if (lastAt !== null && now < lastAt) return;
+            if (alreadyCounted(lastAt, outcome)) return;
             if (outcome.askedAt !== undefined && !sameFollowed(m, seen)) return;
             if (outcome.askedAt !== undefined)
                 for (const statement of logged(tx, m, outcome, quiet, now))
@@ -614,7 +613,7 @@ export function createChecks(deps: {
                     failures: next.failures,
                     failingSince,
                     lastAlertAt: alerted,
-                    lastCheckedAt: held ? m.lastCheckedAt : now,
+                    lastCheckedAt: isHeld(m, now) ? m.lastCheckedAt : now,
                 })
                 .where(eq(monitors.id, m.id)) as Effect.Effect<unknown, Error>;
         });
