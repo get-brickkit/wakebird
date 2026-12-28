@@ -260,7 +260,7 @@ export const notifyLocation = uptime.listener({
         }
         if (again) {
             const at = Math.max(
-                (yield* Clock.currentTimeMillis) + backoff(1),
+                (yield* Clock.currentTimeMillis) + backoff(delivery.attempt),
                 trouble!.again,
                 after.set?.notBefore ?? 0,
             );
