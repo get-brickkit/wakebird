@@ -76,21 +76,21 @@ const hashOf = (text: string) => `'sha256-${createHash("sha256").update(text).di
 
 /**
  * wakebird.dev: plain files, so there is no nonce. `scripts` and `styles` are the texts of its inline elements, and
- * `analytics` is where its visits are counted. The pages are drawn at build time, with `style` attributes in them.
+ * `analytics` are the hosts that count its visits. The pages are drawn at build time, with `style` attributes in them.
  */
 export const sitePolicy = (site: {
     scripts: readonly string[];
     styles: readonly string[];
-    analytics: string;
+    analytics: readonly string[];
 }): string =>
     [
         "default-src 'self'",
-        ["script-src 'self'", ...site.scripts.map(hashOf), site.analytics].join(" "),
+        ["script-src 'self'", ...site.scripts.map(hashOf), ...site.analytics].join(" "),
         ["style-src 'self'", ...site.styles.map(hashOf), GOOGLE_STYLES].join(" "),
         "style-src-attr 'unsafe-inline'",
         FONTS,
         "img-src 'self' data:",
-        `connect-src 'self' ${site.analytics}`,
+        ["connect-src 'self'", ...site.analytics].join(" "),
         "object-src 'none'",
         "form-action 'self'",
         // Foldkit sets one, to the page's own address, in the document where it compares a drawn page with its own.

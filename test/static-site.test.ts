@@ -251,6 +251,8 @@ describe("the files of the static site", () => {
         expect(directives.get("script-src")!.join(" ")).not.toContain("unsafe");
         for (const name of ["script-src", "connect-src"])
             expect(directives.get(name)).toContain(new URL(ANALYTICS).origin);
+        // Cloudflare adds this one to the live pages by itself, so no file here names it.
+        expect(directives.get("script-src")).toContain("https://static.cloudflareinsights.com");
         expect(directives.get("frame-ancestors")).toEqual(["'none'"]);
     });
 

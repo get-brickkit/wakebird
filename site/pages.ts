@@ -99,13 +99,15 @@ await Bun.write(
     swap(shell, /<\/head>/, `${STATIC_SITE_MARK}${NO_NONCE}\n  </head>`),
 );
 await Bun.write("dist/_redirects", "/home / 301\n");
+// Cloudflare puts a script of its own into each page of the live site, and not of a preview: it is in no file here.
+const CLOUDFLARE_ANALYTICS = "https://static.cloudflareinsights.com";
 // Cloudflare adds these to every file it serves.
 await Bun.write(
     "dist/_headers",
     `/*\n  Content-Security-Policy: ${sitePolicy({
         scripts: [EARLY_CLICKS_SCRIPT],
         styles: [DITHER],
-        analytics: new URL(ANALYTICS).origin,
+        analytics: [new URL(ANALYTICS).origin, CLOUDFLARE_ANALYTICS],
     })}\n`,
 );
 
