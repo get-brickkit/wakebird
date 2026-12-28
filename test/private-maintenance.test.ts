@@ -181,6 +181,13 @@ describeDatabase("a maintenance window with Show on status pages off", () => {
         expect(cleared.feed).not.toContain("not responding");
         t.noTrace(cleared);
         expect(t.mails).toEqual([]);
+
+        // The window is over, and the next check has not come yet.
+        const [window] = (await t.a.call("/api/uptime/maintenance/query", {})).items;
+        await crudOf(t.a, "maintenance").update(window.id, { endsAt: Date.now() - 1 });
+        expect((await t.seen()).overall).toBe("operational");
+        await t.check(true);
+        expect((await t.seen()).overall).toBe("outage");
     });
 
     it("lets a public window of the same monitor speak for itself", async () => {

@@ -237,8 +237,9 @@ export function createQueries(db: any) {
         Effect.gen(function* () {
             const shown = ws.filter((w) => w.showOnStatusPages);
             const quiet = quietAt(shown, now);
-            const inAnyWindow = quietAt(ws, now);
-            const hidden = ids.filter((id) => inAnyWindow(id) && !quiet(id));
+            // Also after the window: the state is the old one until the next check.
+            const inPrivate = new Set(ws.flatMap((w) => (w.showOnStatusPages ? [] : w.monitorIds)));
+            const hidden = ids.filter((id) => inPrivate.has(id) && !quiet(id));
             const last = db
                 .select({ ok: checks.ok, maintenance: checks.maintenance })
                 .from(checks)
@@ -263,7 +264,7 @@ export function createQueries(db: any) {
                                   { id: string; ok: boolean; during: boolean }[]
                               >,
                       );
-            // A check from before the window is in the state already.
+            // A check outside a window is in the state already.
             const answers = new Map(rows.filter((r) => r.during).map((r) => [r.id, r.ok]));
             return { shown, quiet, answers };
         });
@@ -1034,7 +1035,7 @@ export function createQueries(db: any) {
                     .limit(50),
             )) as (typeof statusPosts.$inferSelect)[];
             const { answers } = yield* forVisitors(yield* windows(page.orgId), ids, now);
-            // One that the page has cleared already: it closes when the window ends.
+            // One that the page has cleared already: it closes at the first check after the window.
             const cleared = (i: (typeof list)[number]) =>
                 i.resolvedAt === null && answers.get(i.monitorId) === true;
             const items: FeedItem[] = [

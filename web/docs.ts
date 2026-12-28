@@ -431,7 +431,7 @@ Set **Show on status pages** to No when visitors should not know of the window. 
 
 A private window works like any other for your team: no incident, no alert, and the checks are left out of uptime. Everyone in the team sees it, marked as private. Visitors see no title, no times and no word of maintenance: not on the page, on its own domain, in its feed, on badges or in mails to subscribers.
 
-For a monitor in a private window, visitors see what the last check saw:
+For a monitor in a private window, and after it until the next check, visitors see what the last check saw:
 
 | The last check | Visitors see |
 | --- | --- |
@@ -1033,7 +1033,7 @@ To add them, press Import now. Monitors and channels that are already there are 
 Delete what is there twice:
 
 - **Push monitors:** keep the old one, which your job already calls, and delete the new one.
-- **Maintenance:** keep the new window. Add the old push monitors you kept to it, and delete the old window. If the new window is private and the old one is not, that is because it was not public before.
+- **Maintenance:** keep the new window. Add the old push monitors you kept to it, and delete the old window. If the new window is private and the old one is not, that is because it was not public on every page with its monitors. If visitors may see it on all of them, choose Show on status pages in its menu.
 - **Status pages:** the old page keeps its address and its domain. Add the missing monitors to it, and delete the new page.
 
 ## What the report says

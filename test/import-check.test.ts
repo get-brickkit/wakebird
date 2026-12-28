@@ -98,6 +98,19 @@ describe("a maintenance window that was not public", () => {
         expect(plan.skipped).toEqual([]);
     });
 
+    it("comes along as private when it begins in more than a year", async () => {
+        const base = file([]);
+        const [first, second] = base.maintenance;
+        const year = new Date().getUTCFullYear() + 3;
+        const dates = {
+            strategy: "single",
+            start_date: `${year}-01-01 10:00:00`,
+            end_date: `${year}-01-01 12:00:00`,
+        };
+        const plan = await readDb({ ...base, maintenance: [{ ...first, ...dates }, second!] });
+        expect(plan.maintenance[0]).toMatchObject({ kind: "once", showOnStatusPages: false });
+    });
+
     it("comes along when every page with its monitors showed it", async () => {
         const plan = await readDb(file([1, 2]));
         expect(plan.maintenance).toHaveLength(2);

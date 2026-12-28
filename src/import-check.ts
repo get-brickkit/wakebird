@@ -141,6 +141,12 @@ async function problemOf(net: Net, m: PlanMonitor): Promise<string | null> {
 const NO_MONITORS = "none of its monitors can be imported";
 
 type Shown = { ids: ReadonlySet<string>; showed: (w: PlanWindow) => boolean };
+/** `currentOrNext` has no answer for one that begins in more than a year either. */
+const hasEnded = (w: PlanWindow, now: number) => {
+    const end = w.kind === "once" ? w.endsAt : w.activeUntil && Date.parse(w.activeUntil);
+    const whenOn = { ...windowInput(w, []), active: true } as unknown as Window;
+    return typeof end === "number" && end < now && currentOrNext(whenOn, now) === null;
+};
 /**
  * Wakebird shows a window on every page that has one of its monitors, or on none. So one that was not public on each of
  * them comes along as private.
@@ -155,8 +161,7 @@ const unexposed = (pages: readonly Shown[]) => {
         }
     return (w: PlanWindow, ids: readonly string[]): PlanWindow => {
         // One that has ended is never shown. One that is switched off would be, as soon as somebody switches it on.
-        const whenOn = { ...windowInput(w, [...ids]), active: true } as unknown as Window;
-        if (currentOrNext(whenOn, Date.now()) === null) return w;
+        if (hasEnded(w, Date.now())) return w;
         const isPublic = ids.every((id) => (pagesOf.get(id) ?? []).every((p) => p.showed(w)));
         return isPublic ? w : { ...w, showOnStatusPages: false };
     };

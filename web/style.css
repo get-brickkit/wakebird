@@ -1540,7 +1540,10 @@ ui-dialog-content.dialog.lg {
     width: 34%;
 }
 .data-table .col-status {
-    width: 172px;
+    width: 136px;
+}
+.data-table .status {
+    white-space: normal;
 }
 .data-table .col-uptime {
     width: 136px;
