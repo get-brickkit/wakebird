@@ -697,7 +697,7 @@ describeDatabase("alerts in a storm", () => {
     const through = async (
         count: number,
         answer: (minute: number, call: number, id: string) => number | "hangs up" | "refuses",
-        /** New alerts all the time, until "m1" is done. */
+        /** A new alert about "m2" as soon as the last one got through, until every other one is done. */
         { steady = false } = {},
     ) => {
         let now = 0;
@@ -756,9 +756,9 @@ describeDatabase("alerts in a storm", () => {
         for (let i = 0; i < 2000; i++) {
             const all = await rows();
             const waits = all.filter((row) => row.status === "pending");
-            const mine = waits.some((row) => (row.payload as any).monitorId === "m1");
-            if (waits.length === 0 || (steady && !mine)) break;
-            if (steady && i % 2) await s.alert([about[1]!]);
+            const second = waits.filter((row) => (row.payload as any).monitorId === "m2").length;
+            if (waits.length === (steady ? second : 0)) break;
+            if (steady && second === 0) await s.alert([about[1]!]);
             now = Math.max(now, Math.min(...waits.map((row) => row.availableAt.getTime())) - from);
             await s.next();
         }
@@ -796,16 +796,20 @@ describeDatabase("alerts in a storm", () => {
         async (how) => {
             const failed = new Map<string, number>();
             const chosen = ["m1", "m23", "place"];
-            const { got, dead, told, asked } = await through(100, (_minute, _call, id) => {
-                const times = failed.get(id) ?? 0;
-                if (!chosen.includes(id) || times === 12) return 200;
-                failed.set(id, times + 1);
-                return how;
-            });
+            const { got, dead, told, asked } = await through(
+                100,
+                (_minute, _call, id) => {
+                    const times = failed.get(id) ?? 0;
+                    if (!chosen.includes(id) || times === 12) return 200;
+                    failed.set(id, times + 1);
+                    return how;
+                },
+                { steady: true },
+            );
             expect([got, dead]).toEqual([101, []]);
             for (const id of chosen) expect(asked.get(id)).toBe(13);
             // The others do not wait for them.
-            const others = told.filter(({ id }) => !chosen.includes(id));
+            const others = told.filter(({ id }) => ![...chosen, "m2"].includes(id));
             expect(Math.max(...others.map(({ minute }) => minute))).toBeLessThan(1);
         },
     );
