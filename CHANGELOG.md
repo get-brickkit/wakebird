@@ -8,6 +8,43 @@ wakebird.dev/changelog is made from this file, without the unreleased text.
 
 ## Unreleased
 
+**Wakebird learned to leave a party: it says goodbye in seconds, and is back before anybody finished the chips.**
+
+### 👋 "I just have to wait for this one site"
+
+You ran `docker stop`, and Wakebird was still on the phone with a site that never answers. It waited for up to the
+timeout of the check, Docker lost its patience after 10 seconds, and the goodbye became a kill.
+
+Now a check that is running at the stop is cut off, and it counts as nothing: no failure, no alert, no incident, no gap.
+It is due again right after the start. With a hanging site, our container stops in 0.1 seconds instead of 10.
+
+- **Alerts and mails on their way get a moment.** One without an answer after 3 seconds goes out again after the start,
+  and the stop uses up none of its tries. A mail to you that the mail server took in without a word gets 6 seconds. If
+  the service had the alert after all, you get it twice.
+- **After 8 seconds Wakebird leaves in any case,** such as during a backup. The next start makes that backup again.
+- **A check location hands its checks back** when it stops, and does them when it is there again. Before, they waited
+  for about a minute. This needs the new version on the server and at the location.
+
+### ⏰ Sixty seconds of silence for a server that was fine
+
+After a kill or a crash, the new start found a note from the old one: "I am checking, do not touch". The author was gone,
+but Wakebird is polite, so it checked nothing for a minute. Alerts that were in hand waited for that minute too, and
+news for the subscribers of your status page for 5 minutes.
+
+Now it first asks Postgres whether anybody else is still connected. If nobody is, the note goes in the bin: in our
+container, checks and alerts went on 1.3 seconds after a kill, instead of 60. A server that is only slow keeps its
+connection, so nobody takes its work away.
+
+- **It still takes up to a minute (5 for the news) when something else is connected** with the same database user: a
+  second Wakebird server, an open `psql`, or a connection pooler. Then nobody can be sure, and Wakebird waits.
+- **A mail to a subscriber that was being sent at the kill** still waits for up to 30 minutes. It may have arrived, and
+  two mails are worse than a late one. That is at most four mails for each server.
+
+### Before you upgrade
+
+Nothing to prepare, and nothing changes in the database. Update your locations after the server. This first stop is
+still done by the old version, so it can take 10 seconds once more.
+
 ## 0.3.0 (2026-12-29)
 
 **Wakebird learned to keep a secret, to show guests the door, and to stop knocking when somebody has already opened.**

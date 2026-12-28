@@ -276,8 +276,9 @@ describeDatabase("a server that stops, or is killed, during a check", () => {
         "takes nothing from a server that is alive and slow",
         async () => {
             await given();
-            await query("delete from brick_outbox");
-            await until("the last sweep to end", 60_000, async () => (await inHand()) === null);
+            // Checks of the test before may hang for half a minute more. A stop ends them.
+            await terminate(server);
+            await boot();
             await dueNow();
             await until("the checks to hang", 60_000, async () => silent.hanging() >= 2);
             const run = await until("a claim", 30_000, inHand);
