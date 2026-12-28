@@ -480,7 +480,9 @@ const post = (net: Net, request: Requester, out: Outgoing, onSent?: () => void) 
                     told:
                         out.several && cause.message.startsWith("answered HTTP 424")
                             ? "some"
-                            : undefined,
+                            : cause instanceof TargetRefused
+                              ? "no"
+                              : undefined,
                 });
             // The error's own words can hold the address or a header. Its code cannot.
             const code = (cause as { code?: unknown }).code;

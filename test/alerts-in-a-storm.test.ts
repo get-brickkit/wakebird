@@ -54,8 +54,8 @@ const refusal = async (response: () => Response) => {
     server.stop(true);
     return failed;
 };
-const failureAt = (port: number) => {
-    const net = { resolve: async () => ["127.0.0.1"], allowed: () => true };
+const failureAt = (port: number, allowed = true) => {
+    const net = { resolve: async () => ["127.0.0.1"], allowed: () => allowed };
     const layer = notifierLayer(net).pipe(
         Layer.provide(Layer.succeed(Mailer, { send: () => Effect.void })),
     );
@@ -507,6 +507,7 @@ describe("a service that does not answer in time", () => {
         await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
         const { port } = server.address() as AddressInfo;
         expect((await failureAt(port)).told).toBe("closed");
+        expect((await failureAt(port, false)).told).toBe("no");
         await new Promise((closed) => server.close(closed));
         expect((await failureAt(port)).told).toBe("no");
     });
