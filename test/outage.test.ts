@@ -2,7 +2,7 @@ import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { Option } from "effect";
 import { init, refreshEvery } from "../web/app";
-import { Message, OUTAGE, SESSION } from "../web/model";
+import { Message, OUTAGE, SESSION, type Model } from "../web/model";
 import { screenOf, update } from "../web/update";
 import { DATABASE_GONE } from "../src/outage";
 import { describeDatabase, prepareDatabase } from "./db";
@@ -16,6 +16,8 @@ import {
     untilItAnswers,
     type Child,
 } from "./locations-system";
+
+const instance = { edition: "self-hosted" } as NonNullable<Model["instance"]>;
 
 describe("the page while the server cannot reach its database", () => {
     const at = (pathname: string) =>
@@ -53,6 +55,23 @@ describe("the page while the server cannot reach its database", () => {
         // Until both have answered.
         const out = update(model, Message.LoadedSession({ user: null })).model;
         expect(asks(update(out, Message.Ticked({ now: 1 })))).toEqual(["LoadInstance"]);
+        const done = update({ ...out, instance }, Message.Ticked({ now: 1 }));
+        expect(asks(done)).toEqual([]);
+        expect(done.model.errors[OUTAGE]).toBeUndefined();
+    });
+
+    it("waits on when another failure comes in between, such as a proxy's 502", () => {
+        const model = update(
+            fails(at("/"), "session"),
+            Message.FailedRequest({ scope: "session", error: "Bad Gateway", unauthorized: false }),
+        ).model;
+        expect(model.session).toBe(SESSION.Loading);
+    });
+
+    it("checks a setup link again", () => {
+        const model = ["session", "instance", "form:setup"].reduce(fails, at("/setup"));
+        expect(model.errors["form:setup"]).toBeUndefined();
+        expect(asks(update(model, Message.Ticked({ now: 1 })))).toContain("CheckSetupLink");
     });
 
     it("keeps a signed-in person where they are, and loads all again when it is over", () => {

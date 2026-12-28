@@ -132,8 +132,11 @@ export const watchDatabase = (
             Effect.catchCause((cause) => {
                 if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(cause);
                 const { code, text } = reasonOf(cause);
-                // It answers. Whoever has a connection goes on.
-                if (code === TOO_MANY_CONNECTIONS) return Effect.sleep(TRY_AGAIN_MS);
+                // It answers. Whoever has a connection goes on, unless all of ours are gone too.
+                if (code === TOO_MANY_CONNECTIONS) {
+                    if (since !== null) tell(text);
+                    return Effect.sleep(TRY_AGAIN_MS);
+                }
                 // The first try after a session that ended comes at once: only that one may have been closed.
                 const isFirst = since === null;
                 lost();
