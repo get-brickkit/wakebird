@@ -128,7 +128,10 @@ export const keepLastFailure = <P extends Part, E, R>(
                     !parts.some((p) => p.result === "refused")
                     ? save(null)
                     : Effect.void;
-            const lost = final === null ? failed.filter((p) => p.result.permanent) : failed;
+            const lost = failed.filter(
+                // One that a stop cut off is not lost: the next start sends it.
+                (p) => !p.result.stopped && (final !== null || p.result.permanent),
+            );
             return lost.length > 0 ? fail(reasonOf(lost) + (final ?? "")) : Effect.void;
         }),
         // The dispatcher interrupts a try that takes too long, and gives the delivery up after the last one.

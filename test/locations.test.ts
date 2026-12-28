@@ -1796,6 +1796,21 @@ suite("a location that stops calling", () => {
     };
     const no = (permanent = false, reason = "refused") => new NotifyFailed({ reason, permanent });
 
+    it("sends a mail again that a stop cut off on its last try, and shows no failure for it", async () => {
+        const reason = "the app stopped before the mail server answered";
+        let shown: unknown = "never asked";
+        const { box, failure, silence } = await mailing(async (_, tries) => {
+            if (tries < 8) return no();
+            if (tries === 8) return new NotifyFailed({ reason, stopped: true });
+            shown = await failure();
+            return null;
+        });
+        await silence();
+        expect(box.tries).toBe(9);
+        expect(shown).toBeNull();
+        expect(await failure()).toBeNull();
+    });
+
     it("keeps the mail that the owners did not get, until one gets through", async () => {
         for (const permanent of [false, true]) {
             const { x, a, fra, box, failure, silence } = await mailing(() => no(permanent));
