@@ -1,7 +1,16 @@
 import { describe, expect, it } from "bun:test";
 import { Option } from "effect";
 import { Html } from "foldkit";
-import { Message, SESSION, emptyModel, init, screenOf, update, type ModelType } from "../web/app";
+import {
+    Message,
+    SESSION,
+    emptyModel,
+    init,
+    screenOf,
+    update,
+    view,
+    type ModelType,
+} from "../web/app";
 import { describe as explain } from "../web/commands";
 import { AppRoute, settingsTab, urlToRoute } from "../web/route";
 import {
@@ -1846,7 +1855,12 @@ describe("settings pages and the app frame", () => {
     it("loads what each settings tab needs when it opens", () => {
         const open = at("/settings/security", at("/monitors/m1").model);
         expect(open.model.route).toMatchObject({ _tag: "Settings", tab: "security" });
-        expect(names(open)).toEqual(["LoadWorkspace", "LoadPasskeys", "LoadAccounts"]);
+        expect(names(open)).toEqual([
+            "LoadWorkspace",
+            "LoadPasskeys",
+            "LoadAgents",
+            "LoadAccounts",
+        ]);
         expect(names(at("/settings/profile", open.model))).toEqual([
             "LoadWorkspace",
             "LoadAccounts",

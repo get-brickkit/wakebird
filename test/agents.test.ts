@@ -17,7 +17,6 @@ import {
     open,
     redeemCode,
     refreshAgent,
-    registerAgent,
     signInAgent,
     type Account,
     type Tokens,
@@ -105,8 +104,8 @@ describeDatabase("signed-in agents", () => {
         const { clientId, tokens } = await signInAgent(x, user, READ, "Reader");
         const other = await signInAgent(x, user, WRITE, "Writer");
         const listed = await listOf(user);
-        expect(listed.map(({ since: _, ...agent }) => agent)).toContainEqual({
-            id: clientId,
+        expect(listed).toHaveLength(2);
+        expect(listed.find((a) => a.id === clientId)).toMatchObject({
             name: "Reader",
             write: false,
         });

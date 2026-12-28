@@ -8,8 +8,6 @@ wakebird.dev/changelog is made from this file, without the unreleased text.
 
 ## Unreleased
 
-## Unreleased
-
 ### 🕵️ See who has your keys, and take them back
 
 You let an agent use your account once, for five minutes, in spring. It is still here. Until now the app did not say
