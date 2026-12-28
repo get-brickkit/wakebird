@@ -22,6 +22,7 @@ import {
 import * as schema from "./auth-schema";
 import { MCP_WRITE_SCOPE } from "./agents";
 import { linkDigest, linkOpens, teamSlug } from "./bootstrap";
+import { VISITOR_HEADER } from "./client-ip";
 import {
     join,
     afterReset,
@@ -185,6 +186,7 @@ function buildAuth(options: AuthOptions) {
         // Another better-auth app on a parent domain would otherwise send a cookie with our name, and the first one wins.
         advanced: {
             cookiePrefix: "uptime-kit",
+            ipAddress: { ipAddressHeaders: [VISITOR_HEADER] },
             // Better Auth turns these off under NODE_ENV=test: on everywhere, so the tests see what a server does.
             disableOriginCheck: false,
             disableCSRFCheck: false,
