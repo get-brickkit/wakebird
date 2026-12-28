@@ -66,6 +66,11 @@ describe("the page while the server cannot reach its database", () => {
             Message.FailedRequest({ scope: "session", error: "Bad Gateway", unauthorized: false }),
         ).model;
         expect(model.session).toBe(SESSION.Loading);
+        const way = update(
+            fails(at("/signin"), "instance"),
+            Message.FailedRequest({ scope: "instance", error: "Bad Gateway", unauthorized: false }),
+        ).model;
+        expect(screenOf(way)).toBe("loading");
     });
 
     it("checks a setup link again", () => {

@@ -1161,7 +1161,11 @@ export const update = (model: Model, message: Message): Result =>
                                     ? SESSION.SignedOut
                                     : model.session,
                             busy: same(model.busy, scope),
-                            errors: withError(model, scope, error),
+                            // While the page waits, the server settings are asked for again.
+                            errors:
+                                scope === "instance" && model.errors[OUTAGE] !== undefined
+                                    ? model.errors
+                                    : withError(model, scope, error),
                         },
                         // The form may be refused for a change someone else made: opened again, it shows that.
                         commands: scope === "form:settings" ? [LoadMonitors()] : [],
