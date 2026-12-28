@@ -175,6 +175,7 @@ export async function startLocations({
     let cookie = "";
     let monitor = "";
     const places: Record<"fra" | "bom", { id: string; token: string }> = {} as never;
+    const workers: Record<"fra" | "bom", Child> = {} as never;
 
     const call = async (path: string, body?: unknown, method = body ? "POST" : "GET") => {
         const response = await fetch(base + path, {
@@ -279,8 +280,8 @@ export async function startLocations({
             ["bom", "Mumbai"],
         ] as const)
             places[key] = (await call("/api/uptime/add-location", { name })).json;
-        worker("fra", PRIVATE);
-        worker("bom", mumbai);
+        workers.fra = worker("fra", PRIVATE);
+        workers.bom = worker("bom", mumbai);
         await Promise.all([online("fra"), online("bom")]);
         monitor = (
             await call("/api/uptime/monitor", {
@@ -299,7 +300,7 @@ export async function startLocations({
     }
     // oxfmt-ignore
     return {
-        base, sql, web, nets, places, children, server, monitor,
+        base, sql, web, nets, places, children, workers, server, monitor,
         call, worker, verdict, set, statusOf, online, view, recorded, totals, stop,
     };
 }
