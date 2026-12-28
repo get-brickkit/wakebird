@@ -130,10 +130,10 @@ export function createApplier({ db, baseURL }: { db: any; baseURL: string }) {
         };
         const { same } = await existingMonitors(db, orgId, plan);
         const done: Progress["done"] = {};
-        for (const m of plan.monitors) {
+        for (const [i, m] of plan.monitors.entries()) {
             const found = same.get(m.ref);
             if (!found) continue;
-            done[`monitor ${m.ref}`] = found.row.id;
+            done[`monitor ${i}`] = found.row.id;
             report.skipped.push({
                 kind: "monitor",
                 name: labelOf(m.spec),
@@ -163,7 +163,11 @@ export function createApplier({ db, baseURL }: { db: any; baseURL: string }) {
         const progress = kept ?? (await start(plan, orgId));
         const { done, report } = progress;
         const fail = (kind: string, name: string) => (cause: unknown) =>
-            void report.errors.push({ kind, name, error: message(cause) });
+            void report.errors.push({
+                kind,
+                name,
+                error: isRefusal(cause) ? message(cause) : rootOf(cause),
+            });
 
         /** A row of the team that this import can have made: it was not there before, and no step has it. */
         const findNew = async (
@@ -207,8 +211,11 @@ export function createApplier({ db, baseURL }: { db: any; baseURL: string }) {
         };
 
         const run = async () => {
-            for (const c of plan.channels) {
-                const key = `channel ${c.ref}`;
+            // Rows of a file without an id share one ref, so a step is known by its place.
+            const madeOf = (kind: "channel" | "monitor", list: readonly { ref: string }[]) =>
+                new Map(list.map(({ ref }, i) => [ref, done[`${kind} ${i}`]]));
+            for (const [i, c] of plan.channels.entries()) {
+                const key = `channel ${i}`;
                 const find = () => findChannel(db, orgId, c.kind, c.config);
                 if (!(key in done) && progress.open !== key) {
                     const same = await find();
@@ -237,13 +244,14 @@ export function createApplier({ db, baseURL }: { db: any; baseURL: string }) {
                 });
             }
 
-            for (const m of plan.monitors) {
+            const channelIds = madeOf("channel", plan.channels);
+            for (const [i, m] of plan.monitors.entries()) {
                 const name = labelOf(m.spec);
                 const fields: Record<string, unknown> = monitorInput(m);
                 const type = (fields.type ?? "http") as MonitorType;
-                const linked = m.channelRefs.flatMap((ref) => done[`channel ${ref}`] ?? []);
+                const linked = m.channelRefs.flatMap((ref) => channelIds.get(ref) ?? []);
                 await step({
-                    key: `monitor ${m.ref}`,
+                    key: `monitor ${i}`,
                     find: () =>
                         findNew(monitors, (row) => row.type === type && row.name === fields.name),
                     create: () =>
@@ -261,8 +269,9 @@ export function createApplier({ db, baseURL }: { db: any; baseURL: string }) {
                 });
             }
 
+            const monitorIds = madeOf("monitor", plan.monitors);
             const idsOf = (refs: readonly string[]) => [
-                ...new Set(refs.flatMap((ref) => done[`monitor ${ref}`] ?? [])),
+                ...new Set(refs.flatMap((ref) => monitorIds.get(ref) ?? [])),
             ];
             for (const [i, p] of plan.statusPages.entries()) {
                 const key = `page ${i}`;
@@ -339,7 +348,7 @@ export function createApplier({ db, baseURL }: { db: any; baseURL: string }) {
             const days = plan.history
                 .filter((d) => fresh.has(d.monitorRef))
                 .map((d) => {
-                    const id = done[`monitor ${d.monitorRef}`]!;
+                    const id = monitorIds.get(d.monitorRef)!;
                     return {
                         id: `${id}:${d.day}`,
                         monitorId: id,
@@ -429,6 +438,7 @@ export function createImporter({
         apply: (plan: Plan, ctx: ApplyContext) =>
             applyImport(plan, ctx).catch((cause) => {
                 if (!(cause instanceof Stopped)) throw cause;
+                console.error("[import] stopped:", rootOf(cause));
                 const { report } = cause.progress;
                 const error = `${cause.message}. What is not in this report was not created, except perhaps the one thing it stopped at: look for that one first`;
                 report.errors.push({ kind: "import", name: "The rest", error });

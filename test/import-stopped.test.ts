@@ -191,6 +191,8 @@ describeDatabase("an import that stops because the database fails", () => {
         await x.db.execute(sql`ALTER TABLE status_pages DROP CONSTRAINT never`);
         expect(report.created).toEqual({ monitors: 3, channels: 1, pages: 0, windows: 2 });
         expect(report.errors).toMatchObject([{ kind: "page", name: "Status" }]);
+        // The errors around the one of Postgres repeat the query and its values.
+        expect(report.errors[0].error).not.toMatch(/insert into|params/i);
     });
 
     it("can be tried again when the preview could not be read", async () => {
@@ -217,5 +219,18 @@ describeDatabase("an import that stops because the database fails", () => {
         isAway = false;
         const report = await importer.confirm({ call, orgId: ann.orgId }, token);
         expect(report.created.monitors).toBe(3);
+    });
+
+    it("creates each of two monitors that have no id in the file", async () => {
+        const x = await open({ maxConnections: 1 });
+        const ann = await x.signUp();
+        const monitorList = ["a", "b"].map((name) => ({
+            name,
+            type: "http",
+            url: `https://${name}.example.com/`,
+        }));
+        const text = JSON.stringify({ monitorList });
+        const { report } = await importsOf(x, ann).run({ source: "uptime-kuma", text });
+        expect(report.created.monitors).toBe(2);
     });
 });
