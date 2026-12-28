@@ -515,7 +515,7 @@ export function createRounds<J, E, R>(deps: {
             const until = Date.now() + CHECK_NOW_WAIT_MS;
             const started = m.roundAt ?? (yield* start(m));
             if (started === "nobody") return "nobody" as const;
-            if (started === "stopped") return "waiting" as const;
+            if (started === "stopped") return "stopped" as const;
             const roundAt =
                 started === "busy"
                     ? yield* q(async () => {

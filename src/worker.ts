@@ -145,8 +145,12 @@ export async function runWorker(env: Record<string, string | undefined> = proces
         returned: [...running],
     };
     if (last.results.length + last.broken.length + last.returned.length > 0)
-        await call(last, AbortSignal.timeout(STOP_MS)).catch((cause) =>
-            console.error(`[worker] Could not give the checks back: ${errorMessage(cause)}`),
-        );
+        await call(last, AbortSignal.timeout(STOP_MS))
+            .then((response) => {
+                if (!response.ok) throw new Error(`The server answered ${response.status}`);
+            })
+            .catch((cause) =>
+                console.error(`[worker] Could not give the checks back: ${errorMessage(cause)}`),
+            );
     process.exit(0);
 }

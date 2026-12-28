@@ -15,6 +15,8 @@ const NOT_ON_DEMAND: Record<MonitorKind["source"], string | null> = {
     alerts: "An Alertmanager monitor changes when Alertmanager calls it",
 };
 
+const STOPPING = "The server is stopping, so there is no result. Try again soon.";
+
 export const check = uptime.action({
     name: "check",
     description: "Probe a monitor now and record the result",
@@ -46,6 +48,7 @@ export const check = uptime.action({
                 return yield* new Brick.BadRequest({
                     message: "Nothing can check it: every location of this monitor is offline",
                 });
+            if (verdict === "stopped") return yield* new Brick.BadRequest({ message: STOPPING });
             if (verdict === "undecided")
                 return yield* new Brick.BadRequest({
                     message:
@@ -66,7 +69,7 @@ export const check = uptime.action({
             outcome = yield* checking.checkMonitor(found).pipe(Effect.orDie);
             if (outcome === null)
                 return yield* new Brick.BadRequest({
-                    message: "The server is stopping, so there is no result. Try again soon.",
+                    message: STOPPING,
                 });
         }
         return {

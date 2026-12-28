@@ -176,12 +176,13 @@ const stillTold = (db: any, channel: Channel, rows: readonly WaitingAlert[]) =>
         });
     });
 
-const toldAs = ({ told }: NotifyFailed) =>
-    told === "maybe" ? "slow" : told === "no" ? "unsent" : "failed";
+const toldAs = ({ told, stopped }: NotifyFailed) =>
+    stopped ? "stopped" : told === "maybe" ? "slow" : told === "no" ? "unsent" : "failed";
 
 /** How the channel does, by what its Apprise URLs or its only address answered. */
 export const wentOf = (results: readonly Part["result"][]): Went => {
     const failed = results.filter((result) => typeof result !== "string");
+    if (failed.some((e) => e.stopped)) return "stopped";
     const limits = failed.filter((e) => e.limited);
     if (limits.length > 0) {
         const waits = limits.flatMap((e) => e.limited!.waitMs ?? []);
@@ -212,9 +213,8 @@ export const afterFailure = (
     /** In a message about many. Another one in it may be the reason, so this one does not get a time of its own. */
     among = false,
 ): Pick<Later, "counts" | "dead" | "set"> & { show?: boolean } => {
-    // Also when others got through: what the app cut off itself, the next start sends.
-    if (failed.some((e) => e.stopped)) return { counts: false, set: { notBefore: now } };
-    if (typeof went === "object" || went === "rejected") return { counts: false };
+    if (typeof went === "object" || went === "rejected" || went === "stopped")
+        return { counts: false };
     // The channel goes on without this one.
     const seen = asSeen(went, failing);
     const goesOn = seen !== "failed" && seen !== "unsent";
@@ -307,8 +307,7 @@ const waitForChannel = (
         now,
         among,
     );
-    const soon = failed.some((e) => e.stopped);
-    return { ...after, at: soon ? now : Math.max(far, after.set?.notBefore ?? 0), reason };
+    return { ...after, at: Math.max(far, after.set?.notBefore ?? 0), reason };
 };
 
 /** One alert about one monitor. */
@@ -542,7 +541,7 @@ const tellMany = (
         for (const rows of alike.values())
             yield* release(db, rows, claimedAt, laters.get(rows[0]!.id)!);
         const dead = current.find((row) => laters.get(row.id)!.dead || laters.get(row.id)!.show);
-        const shown = e.stopped ? null : e.permanent ? "" : shownAs(trouble, dead !== undefined);
+        const shown = e.permanent ? "" : shownAs(trouble, dead !== undefined);
         if (shown !== null) yield* fail(dead ?? self, reason + shown);
         return laters.get(self.id) ?? "done";
     });

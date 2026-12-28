@@ -256,6 +256,23 @@ describe("the pace of one channel", () => {
         expect(after(hour + 10 * minute, "failed")).toEqual([false, null]);
     });
 
+    it("learns nothing about a channel from a send that a stop cut off, and gives nothing up for it", () => {
+        const { at, pace, people } = paced();
+        people();
+        pace.done("c", "failed");
+        at.now += 2 * 60 * 60_000;
+        people();
+        expect(pace.done("c", "stopped")).toEqual({
+            until: at.now,
+            again: at.now,
+            far: at.now,
+            show: false,
+            giveUpBefore: null,
+        });
+        people();
+        expect(pace.done("c", "failed").giveUpBefore).not.toBeNull();
+    });
+
     it("uses up one try of an alert until the channel works again", () => {
         const { pace, people } = paced();
         expect([pace.uses("c", "a"), pace.uses("c", "a"), pace.uses("c", "b")]).toEqual([
@@ -1240,18 +1257,18 @@ describeDatabase("alerts in a storm", () => {
         const s = await storm({ chat: "slack" }, { dispatch: { timer: false } });
         const service = s.services.chat!;
         const reason = "the app stopped before the answer";
-        let shown: { reason: string } | null = null;
+        let shown: unknown = "never asked";
         service.answer = () =>
             service.calls < 8
                 ? boom
                 : service.calls === 8
                   ? Effect.fail(new NotifyFailed({ reason, told: "maybe", stopped: true }))
                   : Effect.promise(async () => {
-                        shown ??= (await s.channel("chat")).lastFailure;
+                        if (service.calls === 9) shown = (await s.channel("chat")).lastFailure;
                     });
         await s.waiting(await s.add(12));
         while (service.calls < 9) await s.next();
-        expect(shown).toMatchObject({ reason: "boom" });
+        expect(shown).toBeNull();
         await s.x.settle();
         expect((await s.logged("chat")).length).toBe(12);
     });

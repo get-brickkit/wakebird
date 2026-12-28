@@ -62,7 +62,7 @@ export const GIVE_UP_MS = 60 * 60_000;
 /**
  * `rejected`: the service takes no such message, which says nothing about the next one. `partly`: of the Apprise URLs,
  * only some that fail were left. `slow`: it has the alert maybe, and gave no answer in time.
- * `unsent`: it could not be reached.
+ * `unsent`: it could not be reached. `stopped`: this server cut it off, which says nothing about the channel.
  */
 export type Went =
     | "sent"
@@ -71,6 +71,7 @@ export type Went =
     | "rejected"
     | "partly"
     | "slow"
+    | "stopped"
     | { limited: number | undefined };
 type Reader = keyof typeof BEGIN;
 export interface Trouble {
@@ -225,6 +226,9 @@ export const makePace = (clock: () => number = Date.now) => {
                 s.speaking = false;
                 if (went === "sent") s.quietUntil = Math.max(s.quietUntil, now + AFTER_MANY_MS);
             }
+            // The next start sends it, and gives it its time.
+            if (went === "stopped")
+                return { until: now, again: now, far: now, show: false, giveUpBefore: null };
             if (went === "sent") {
                 if (spoke) {
                     s.brokenMany = 0;
