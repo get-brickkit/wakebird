@@ -102,6 +102,16 @@ const ASKS_ON_DEMAND: Readonly<Record<MonitorKind["source"], boolean>> = {
 export const asksOnDemand = (type: MonitorType): boolean =>
     ASKS_ON_DEMAND[MONITOR_KINDS[type].source];
 
+const HAS_RESPONSE_TIME: Readonly<Record<MonitorKind["source"], boolean>> = {
+    probe: true,
+    page: true,
+    heartbeat: true,
+    alerts: false,
+};
+/** Whether a check has a response time to show. An Alertmanager monitor is never asked anything. */
+export const hasResponseTime = (type: MonitorType): boolean =>
+    HAS_RESPONSE_TIME[MONITOR_KINDS[type].source];
+
 export const isMonitorType = (value: string): value is MonitorType =>
     (MONITOR_TYPES as readonly string[]).includes(value);
 

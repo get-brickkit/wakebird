@@ -24,6 +24,7 @@ import type { Detail, MonitorView } from "../schemas";
 import { isUnreadable, READABLE_KINDS } from "../shared/status-page";
 import {
     asksOnDemand,
+    hasResponseTime,
     hasSetting,
     isMonitorType,
     MONITOR_KINDS,
@@ -177,11 +178,7 @@ const row = (h: H, model: Model, m: MonitorView) => {
             h.span([h.Class("num")], [formatPct(m.uptime24h)]),
             h.span(
                 [h.Class("num muted")],
-                [
-                    MONITOR_KINDS[m.type].source !== "alerts" && m.last?.ok
-                        ? formatMs(m.last.latencyMs)
-                        : "n/a",
-                ],
+                [hasResponseTime(m.type) && m.last?.ok ? formatMs(m.last.latencyMs) : "n/a"],
             ),
         ],
     };
@@ -1400,10 +1397,10 @@ const detailBody = (h: H, model: Model, m: MonitorView): readonly Html[] => {
         kpiStrip(h, [
             stat(h, "Uptime, 24 h", formatPct(m.uptime24h)),
             stat(h, "Uptime, 30 days", formatPct(m.uptime30d)),
-            ...(MONITOR_KINDS[m.type].source === "alerts" ? [] : responseStats(h, model, m)),
+            ...(hasResponseTime(m.type) ? responseStats(h, model, m) : []),
         ]),
         detail ? viewSwitch(h, m, detail.locations, one?.id ?? "") : h.empty,
-        MONITOR_KINDS[m.type].source === "alerts"
+        !hasResponseTime(m.type)
             ? // No chart to say it in, so a failed load says it here.
               problem(h, model, `detail:${m.id}`)
             : section(h, { title: "Response time", variant: "card" }, [

@@ -5,7 +5,7 @@ import { monitors } from "../resources/monitor/monitors.table";
 import { Actor } from "../actor";
 import { Db } from "../context";
 import { cache, uptime } from "../uptime.service";
-import { MONITOR_KINDS, type MonitorType } from "../../../../web/shared/monitor-types";
+import { hasResponseTime, type MonitorType } from "../../../../web/shared/monitor-types";
 
 const dropBadge = (token: string) => cache.delete(`badge:${token}`).pipe(Effect.ignore);
 
@@ -42,6 +42,6 @@ export const setMonitorBadges = uptime.action({
             );
             if (found.badgeToken) yield* dropBadge(found.badgeToken);
         }
-        return { token, timed: MONITOR_KINDS[found.type].source !== "alerts" };
+        return { token, timed: hasResponseTime(found.type) };
     },
 });

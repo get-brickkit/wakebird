@@ -41,7 +41,7 @@ import {
 import { safeCss, type FeedItem } from "./pages";
 import { brokenAt, locationsOf, onlineIds, unchecked, type LocationView } from "./rounds";
 import { isUnreadable, UNREADABLE } from "../web/shared/status-page";
-import { MONITOR_KINDS, type MonitorType } from "../web/shared/monitor-types";
+import { hasResponseTime, type MonitorType } from "../web/shared/monitor-types";
 import { lookSettings } from "../web/shared/designs";
 import {
     checks,
@@ -213,9 +213,7 @@ function averageOf(rows: readonly Seen[]) {
 }
 
 const latencyOf = (m: { type: MonitorType }, latency: unknown): number | null =>
-    latency === null || MONITOR_KINDS[m.type].source === "alerts"
-        ? null
-        : Math.round(Number(latency));
+    latency === null || !hasResponseTime(m.type) ? null : Math.round(Number(latency));
 
 const unreadable = (reason: Parameters<typeof like>[0]) => like(reason, `${UNREADABLE}%`);
 
