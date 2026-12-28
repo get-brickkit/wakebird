@@ -217,6 +217,7 @@ export const Message = defineMessageUnion({
     ClickedSignChannel: { id: Schema.String, name: Schema.String },
     CreatedChannelSecret: { name: Schema.String, secret: Schema.String },
     ClickedToggleWindow: { id: Schema.String, active: Schema.Boolean },
+    ClickedShowWindow: { id: Schema.String, showOnStatusPages: Schema.Boolean },
     SucceededTestChannel: {
         id: Schema.String,
         ok: Schema.Boolean,

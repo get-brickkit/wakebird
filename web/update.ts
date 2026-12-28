@@ -1173,6 +1173,8 @@ export const update = (model: Model, message: Message): Result =>
         }),
         ClickedToggleWindow: ({ id, active }) =>
             mutate(model, "form:list", "updateWindow", { id, data: { active } }),
+        ClickedShowWindow: ({ id, showOnStatusPages }) =>
+            mutate(model, "form:list", "updateWindow", { id, data: { showOnStatusPages } }),
         SucceededTestChannel: ({ id, ok, error }) => ({
             model: {
                 ...model,

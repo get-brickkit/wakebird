@@ -388,7 +388,8 @@ export function windowPayload(fields: Fields, picks: Picks): Built<Record<string
     if (title === "") return fail("Give the window a title");
     const monitorIds = picks["win.monitors"] ?? [];
     if (monitorIds.length === 0) return fail("Choose at least one monitor");
-    const base = { title, kind, monitorIds };
+    const showOnStatusPages = fields["win.shown"] !== "no";
+    const base = { title, kind, monitorIds, showOnStatusPages };
     if (kind === "manual") return { ok: true, value: base };
     if (kind === "once") {
         const start = fromLocalInput(fields["win.start"] ?? "");

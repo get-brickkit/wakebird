@@ -17,7 +17,11 @@ export interface Status {
 
 export function statusOf(m: MonitorView, checking = false): Status {
     if (checking) return { tone: "idle", label: "Checking" };
-    if (m.maintenance) return { tone: "maintenance", label: "Maintenance" };
+    if (m.maintenance)
+        return {
+            tone: "maintenance",
+            label: m.privateMaintenance ? "Private maintenance" : "Maintenance",
+        };
     if (m.paused) return { tone: "idle", label: "Paused" };
     if (m.state === "down")
         return isUnreadable(m.last?.error)
@@ -239,7 +243,7 @@ export const OVERALL: Record<string, { tone: Tone; text: string }> = {
     maintenance: { tone: "maintenance", text: "Scheduled maintenance" },
     unknown: { tone: "idle", text: "Status is not available yet" },
     unchecked: { tone: "warn", text: "Some systems are not being checked" },
-    nodata: { tone: "warn", text: "There is no data for some systems" },
+    nodata: { tone: "warn", text: "The state of some systems is not known" },
 };
 
 export function dayTone(uptime: number | null): Tone | "none" {

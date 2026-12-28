@@ -18,6 +18,7 @@ export const maintenance = pgTable("maintenance", {
     activeUntil: text("active_until"),
     active: boolean("active").notNull().default(true),
     activatedAt: ms("activated_at").notNull().default(0),
+    showOnStatusPages: boolean("show_on_status_pages").notNull().default(true),
     monitorIds: jsonb("monitor_ids")
         .$type<string[]>()
         .notNull()

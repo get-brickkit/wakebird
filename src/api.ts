@@ -44,6 +44,7 @@ const monitorSummary = (m: typeof MonitorView.Type) => ({
     state: m.state,
     paused: m.paused,
     maintenance: m.maintenance,
+    privateMaintenance: m.privateMaintenance,
     // Only for a monitor checked from more than the server. `checked` false: its state is old news.
     // `decided` false: too few locations answered the last round, so the state is the one before.
     ...(!isLocated(m)
@@ -118,10 +119,11 @@ export function createReadApi(queries: Queries, baseURL = "") {
                 })),
             })),
             openIncidents: page.incidents.map((i) => ({ monitor: i.monitor, since: iso(i.since) })),
-            maintenance: page.maintenance.map((w) => ({
+            maintenance: (await run(queries.pageWindows(row))).map((w) => ({
                 title: w.title,
                 startsAt: iso(w.startsAt),
                 endsAt: isoOrNull(w.endsAt),
+                showOnStatusPages: w.showOnStatusPages,
             })),
             posts: page.posts.map((p) => ({
                 title: p.title,
@@ -263,6 +265,9 @@ export function createReadApi(queries: Queries, baseURL = "") {
                     monitorId: c.monitorId,
                     monitor: c.monitor,
                     detail: c.detail,
+                    ...(c.showOnStatusPages === undefined
+                        ? {}
+                        : { showOnStatusPages: c.showOnStatusPages }),
                 })),
             };
         },

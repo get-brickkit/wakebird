@@ -729,7 +729,7 @@ describeDatabase("a monitor that follows a status page", () => {
         expect(page.groups[0].monitors[0].state).toBe("unknown");
         expect(page).toMatchObject({ overall: "nodata", incidents: [] });
         expect(feed).not.toContain("not responding");
-        expect(sentence(page)).toBe("1 of 1 services has no data right now: Pay.");
+        expect(sentence(page)).toBe("The state of 1 of 1 services is not known right now: Pay.");
         // Beside a service that is up the page does not say that all is well, and an outage still comes first.
         const site = await x.addMonitor(a, { name: "Site", type: "push", url: "", retries: 0 });
         const fresh = await x.addMonitor(a, { name: "New", type: "push", url: "" });

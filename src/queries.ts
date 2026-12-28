@@ -135,6 +135,7 @@ type ShownRow = CheckedRow &
         certDaysLeft?: number | null;
     };
 type Day = { up: number; total: number };
+type PlannedWindow = Window & { title: string; showOnStatusPages: boolean };
 
 /** Many rows as one JSON value. Postgres writes it and `JSON.parse` reads it, for much less CPU than decoding each row. */
 const json = (value: SQL) => sql`${value}::text`.mapWith((text) => JSON.parse(text as string));
@@ -224,8 +225,75 @@ export function createQueries(db: any) {
         q(
             () =>
                 db.select().from(maintenance).where(eq(maintenance.orgId, orgId)) as Promise<
-                    (Window & { title: string })[]
+                    PlannedWindow[]
                 >,
+        );
+
+    /**
+     * What visitors may know of maintenance. The state of a monitor stands still during a window. In one that they do
+     * not see, `answers` has what the last check saw, so that the page does not go on saying "up".
+     */
+    const forVisitors = (ws: PlannedWindow[], ids: readonly string[], now: number) =>
+        Effect.gen(function* () {
+            const shown = ws.filter((w) => w.showOnStatusPages);
+            const quiet = quietAt(shown, now);
+            const inAnyWindow = quietAt(ws, now);
+            const hidden = ids.filter((id) => inAnyWindow(id) && !quiet(id));
+            const last = db
+                .select({ ok: checks.ok, maintenance: checks.maintenance })
+                .from(checks)
+                .where(eq(checks.monitorId, monitors.id))
+                .orderBy(desc(checks.checkedAt))
+                .limit(1)
+                .as("last_check");
+            const rows =
+                hidden.length === 0
+                    ? []
+                    : yield* q(
+                          () =>
+                              db
+                                  .select({
+                                      id: monitors.id,
+                                      ok: last.ok,
+                                      during: last.maintenance,
+                                  })
+                                  .from(monitors)
+                                  .innerJoinLateral(last, sql`true`)
+                                  .where(inArray(monitors.id, hidden)) as Promise<
+                                  { id: string; ok: boolean; during: boolean }[]
+                              >,
+                      );
+            // A check from before the window is in the state already.
+            const answers = new Map(rows.filter((r) => r.during).map((r) => [r.id, r.ok]));
+            return { shown, quiet, answers };
+        });
+
+    const announced = (ws: PlannedWindow[], ids: readonly string[], now: number) =>
+        ws
+            .filter((w) => ids.some((id) => w.monitorIds.includes(id)))
+            .flatMap((w) => {
+                const o = currentOrNext(w, now);
+                return o
+                    ? [
+                          {
+                              title: w.title,
+                              startsAt: o.startsAt,
+                              endsAt: o.endsAt,
+                              showOnStatusPages: w.showOnStatusPages,
+                          },
+                      ]
+                    : [];
+            })
+            .sort((a, b) => a.startsAt - b.startsAt);
+
+    /** For the team: the windows of a page, with those that its visitors do not see. */
+    const pageWindows = (page: PageRow, now = Date.now()) =>
+        Effect.map(windows(page.orgId), (ws) =>
+            announced(
+                ws,
+                page.groups.flatMap((g) => g.monitorIds),
+                now,
+            ),
         );
 
     /** A day at a time for each monitor. Reads the table once, as it has no index by monitor. */
@@ -361,6 +429,10 @@ export function createQueries(db: any) {
                 { concurrency: "unbounded" },
             );
             const quiet = quietAt(ws, now);
+            const quietForAll = quietAt(
+                ws.filter((w) => w.showOnStatusPages),
+                now,
+            );
             const lost = yield* uncheckedOf(
                 orgId,
                 rows.map((row) => row.m),
@@ -369,12 +441,13 @@ export function createQueries(db: any) {
             const names = rows.some(({ m }) => brokenAt(m).length > 0)
                 ? new Map((yield* locationsFor(orgId, now)).map((l) => [l.id, l.name]))
                 : new Map<string, string>();
-            return rows.map((row) => view(row, quiet, lost, names));
+            return rows.map((row) => view(row, quiet, quietForAll, lost, names));
         });
 
     const view = (
         { m, beats, day, month }: ViewRow,
         quiet: (id: string) => boolean,
+        quietForAll: (id: string) => boolean,
         lost: ReadonlySet<string>,
         names: ReadonlyMap<string, string>,
     ) => {
@@ -430,6 +503,7 @@ export function createQueries(db: any) {
             failures: m.failures,
             retries: m.retries,
             maintenance: quiet(m.id),
+            privateMaintenance: quiet(m.id) && !quietForAll(m.id),
             downSince: m.state === "down" ? m.failingSince : null,
             last: last
                 ? {
@@ -606,17 +680,23 @@ export function createQueries(db: any) {
     /**
      * The state for people outside the team, who should not read "down" where nobody said so, nor "up" where nothing
      * checks. One that was down stays down.
+     *
+     * A failure in a window that visitors do not see is "unknown" to them, as other things are. "maintenance" would
+     * give the window away, "up" would be false, and it does not count as down.
      */
     const publicState = (
         m: ShownRow,
         quiet: (id: string) => boolean,
         lost: ReadonlySet<string>,
         unknown: ReadonlySet<string>,
+        answers: ReadonlyMap<string, boolean>,
     ) => {
+        const answer = answers.get(m.id);
         if (quiet(m.id)) return "maintenance";
         if (m.paused) return "paused";
-        if (m.state === "down") return unknown.has(m.id) ? "unknown" : "down";
-        return lost.has(m.id) ? "unchecked" : m.state;
+        if (m.state === "down" && answer !== true) return unknown.has(m.id) ? "unknown" : "down";
+        if (lost.has(m.id)) return "unchecked";
+        return answer === undefined ? m.state : answer ? "up" : "unknown";
     };
 
     const publicPage = (page: PageRow, now = Date.now(), options: { certs?: boolean } = {}) =>
@@ -676,7 +756,7 @@ export function createQueries(db: any) {
                 { concurrency: "unbounded" },
             );
             const byId = new Map(rows.map((m) => [m.id, m]));
-            const quiet = quietAt(ws, now);
+            const { shown: shownWindows, quiet, answers } = yield* forVisitors(ws, ids, now);
             const unknown = downOnlyUnreadable(open);
             const lost = yield* uncheckedOf(page.orgId, rows, now);
             const groups = page.groups.map((g) => ({
@@ -690,7 +770,7 @@ export function createQueries(db: any) {
                     return [
                         {
                             name: m.name,
-                            state: publicState(m, quiet, lost, unknown),
+                            state: publicState(m, quiet, lost, unknown, answers),
                             uptime90d: uptimePct(total.up, total.total),
                             uptime30d: uptimePct(month.up, month.total),
                             certDaysLeft: m.certDaysLeft ?? null,
@@ -738,19 +818,13 @@ export function createQueries(db: any) {
                 groups,
                 incidents: open.flatMap((i) => {
                     const m = byId.get(i.monitorId);
-                    return m && !unknown.has(m.id) && !quiet(m.id)
+                    return m && !unknown.has(m.id) && !quiet(m.id) && answers.get(m.id) !== true
                         ? [{ monitor: m.name, since: i.startedAt }]
                         : [];
                 }),
-                maintenance: ws
-                    .filter((w) => ids.some((id) => w.monitorIds.includes(id)))
-                    .flatMap((w) => {
-                        const o = currentOrNext(w, now);
-                        return o
-                            ? [{ title: w.title, startsAt: o.startsAt, endsAt: o.endsAt }]
-                            : [];
-                    })
-                    .sort((a, b) => a.startsAt - b.startsAt),
+                maintenance: announced(shownWindows, ids, now).map(
+                    ({ title, startsAt, endsAt }) => ({ title, startsAt, endsAt }),
+                ),
                 posts: shown.map((p) => ({
                     title: p.title,
                     body: p.body,
@@ -797,7 +871,7 @@ export function createQueries(db: any) {
     const changes = (orgId: string, since: number, now = Date.now(), limit = 200) =>
         Effect.gen(function* () {
             const list = yield* incidentList(orgId, { open: false, since }, limit);
-            const ws = (yield* windows(orgId)) as (Window & { title: string })[];
+            const ws = yield* windows(orgId);
             const names = new Map(
                 (
                     (yield* q(() =>
@@ -814,6 +888,8 @@ export function createQueries(db: any) {
                 monitorId: string;
                 monitor: string;
                 detail: string;
+                /** Of maintenance only. */
+                showOnStatusPages?: boolean;
             };
             const out: Change[] = [];
             // An incident that ends as the next begins was replaced: the monitor stayed down.
@@ -851,6 +927,7 @@ export function createQueries(db: any) {
                                 monitorId,
                                 monitor: names.get(monitorId)!,
                                 detail: w.title,
+                                showOnStatusPages: w.showOnStatusPages,
                             });
             return out.sort((a, b) => b.at - a.at).slice(0, limit);
         });
@@ -890,13 +967,15 @@ export function createQueries(db: any) {
             const days = dailyOf(m.id);
             const week = sum(days.slice(-7));
             const month = sum(days);
+            const { quiet, answers } = yield* forVisitors(ws, [m.id], now);
             return {
                 name: m.name,
                 state: publicState(
                     m,
-                    quietAt(ws, now),
+                    quiet,
                     yield* uncheckedOf(m.orgId, [m], now),
                     downOnlyUnreadable(open),
+                    answers,
                 ),
                 uptime24h: uptimePct(Number(day!.up), Number(day!.total)),
                 uptime7d: uptimePct(week.up, week.total),
@@ -995,6 +1074,7 @@ export function createQueries(db: any) {
         overview,
         detail,
         publicPage,
+        pageWindows,
         one,
         incidentList,
         changes,
