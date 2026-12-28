@@ -758,7 +758,7 @@ describeDatabase("alerts in a storm", () => {
             const waits = all.filter((row) => row.status === "pending");
             const second = waits.filter((row) => (row.payload as any).monitorId === "m2").length;
             if (waits.length === (steady ? second : 0)) break;
-            if (steady && second === 0) await s.alert([about[1]!]);
+            if (steady && second === 0 && i % 2) await s.alert([about[1]!]);
             now = Math.max(now, Math.min(...waits.map((row) => row.availableAt.getTime())) - from);
             await s.next();
         }

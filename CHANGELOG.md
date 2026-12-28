@@ -118,6 +118,14 @@ mails". True, in the way that not every penguin can fly. Now it says that the ma
 The docs said that a service that never answers gets its 8 tries in about 4 minutes. We measured: about 4 minutes for
 one alert, and about 8 when 100 monitors go down at once. "Up" can come that much later. The docs now say so.
 
+### 🍽️ One word that weighed 2.9 MB
+
+Since 0.2.4 the program was 2.9 MB larger, and we did not know why. Now we do. An import note said "where you
+expect 1.1.1.1". The compiler saw the word "expect", took it for the test tool of the same name, and packed all of
+Bun's test runner, just in case. Your monitors never asked for it.
+
+It is out again and stays out, whatever our sentences say. The download is about 1.5 MB smaller.
+
 ### Before you upgrade
 
 The first start adds one column to the database, and that does not rewrite the table.

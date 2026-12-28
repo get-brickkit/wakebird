@@ -4,6 +4,9 @@ import { leaveOut } from "./scripts/leave-out";
 // Bun features no code here calls. The list keeps them out even when a dependency holds on to the whole global object.
 // Calling one throws ERR_FEATURE_REMOVED in the executable, and `bun test` does not see it. So take its name out of this
 // list before you use it. REDIS_URL needs "redis" and the monitors need "brotli", so those two stay.
+// Bun also keeps a feature when any text in the app has its name as a word, because a dependency calls methods by names
+// that are known only at run time. The word "expect" in one message brought in bun:test, 2.9 MB. A name in this list
+// stays out whatever the texts say.
 const UNUSED = [
     "archive",
     "bun-info",
@@ -26,6 +29,7 @@ const UNUSED = [
     "shell",
     "sql",
     "temporal",
+    "test",
     "toml",
     "webassembly",
     "websocket",

@@ -1,6 +1,6 @@
 import { $ } from "bun";
 import { afterAll, describe, expect, it, setDefaultTimeout } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -451,5 +451,85 @@ describe.concurrent("the review of new dependencies", () => {
         const { code, text } = await review(from("sneaky"));
         expect(code).toBe(1);
         expect(text).not.toMatch(/^::add-mask::/m);
+    });
+});
+
+describe.concurrent("the size of the executable", () => {
+    const dir = mkdtempSync(join(tmpdir(), "wakebird-size-"));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    // A docker that answers with the size in the name of the image.
+    writeFileSync(
+        join(dir, "docker"),
+        '#!/bin/sh\nfor a; do case "$a" in size:*) echo "${a#size:}";; esac; done\n',
+        { mode: 0o755 },
+    );
+    const compare = async (now: number, last: number, accepted?: number) => {
+        return run("executable-size.ts", [`size:${now}`, `size:${last}`], {
+            env: {
+                PATH: `${dir}:${process.env.PATH}`,
+                ...(accepted === undefined ? {} : { ACCEPTED_BYTES: String(accepted) }),
+            },
+        });
+    };
+
+    it("may grow by 1 MB, or shrink", async () => {
+        expect((await compare(57_000_000, 56_000_000)).code).toBe(0);
+        expect((await compare(50_000_000, 56_000_000, 0)).code).toBe(0);
+    });
+    it("fails above that, and names the number that accepts it", async () => {
+        const { code, text } = await compare(59_165_826, 56_292_754, 0);
+        expect(code).toBe(1);
+        expect(text).toContain("grew by 2.87 MB");
+        expect(text).toContain("set ACCEPTED_BYTES in .github/workflows/ci.yml to 59165826");
+        expect((await compare(59_165_826, 56_292_754, 59_165_826)).code).toBe(0);
+    });
+    it("does not take a missing size for a small one", async () => {
+        expect((await compare(NaN, 56_000_000)).code).not.toBe(0);
+    });
+});
+
+describe.concurrent("the start profile", () => {
+    const dir = mkdtempSync(join(tmpdir(), "wakebird-profile-"));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    const check = async (name: string, bundle: string, source: string) => {
+        const build = join(dir, name);
+        await Bun.write(join(build, `${bundle}.map`), JSON.stringify({ sourcesContent: [source] }));
+        const order = join(build, "start.order");
+        const names = Array.from(
+            { length: 10 },
+            (_, i) => `F 1 ${i} b0 - ${i}:1 start${"abcdefghij"[i]}`,
+        );
+        await Bun.write(
+            order,
+            [
+                "aot-order v1",
+                "E .brick-build-x/server.js",
+                "M 0 node:fs",
+                "F 0 1 b0 - 1:1 gone",
+                "M 1 .brick-build-x/server.js",
+                ...names,
+                "F 1 11 b0 - 1:1 ",
+                "F 1 12 b0 - 1:1 starta2",
+                "",
+            ].join("\n"),
+        );
+        return run("start-profile.ts", [build, order], { env: {} });
+    };
+    const all = [..."abcdefghij"].map((letter) => `function start${letter}() {}`);
+
+    it("fits the code it was recorded from", async () => {
+        const { code, text } = await check("same", "server.js", all.join("\n"));
+        expect(text).toContain("11 of the 11 functions");
+        expect(code).toBe(0);
+    });
+    it("fails when Brick gives its bundle another name", async () => {
+        const { code, text } = await check("renamed", "bundle.js", all.join("\n"));
+        expect(code).toBe(1);
+        expect(text).toContain("for a bundle named server.js");
+    });
+    it("fails when much of the code is gone, and says how to record it", async () => {
+        const { code, text } = await check("moved", "server.js", all.slice(2).join("\n"));
+        expect(code).toBe(1);
+        expect(text).toContain("bun scripts/record-start.ts");
     });
 });

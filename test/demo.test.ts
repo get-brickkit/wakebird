@@ -1,10 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { eq, like } from "drizzle-orm";
+import { Effect, Layer } from "effect";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import postgres from "postgres";
 import { DEMO_EMAIL, refusal, seed } from "../scripts/demo";
-import { monitors, user } from "../src/db-schema";
+import { checks, incidents, maintenance, monitors, user } from "../src/db-schema";
+import { Probe, ProbeFailed } from "../src/probe";
+import { statusOf } from "../web/domain";
+import type { MonitorView } from "../web/shared/monitor-view";
 import { DATABASE_TIMEOUT_MS, describeDatabase, migrate, TEST_DATABASE_URL } from "./db";
 import { open } from "./helpers";
 
@@ -151,6 +155,198 @@ describeDatabase("the demo data", () => {
         expect(await app.db.select().from(monitors)).toHaveLength(8);
         expect((await app.db.select().from(user).where(eq(user.email, DEMO_EMAIL))).length).toBe(1);
         expect(await app.db.select().from(user)).toHaveLength(1);
+    });
+
+    it("takes a Check now as a real server does, and still checks nothing by itself", async () => {
+        const url = at(await fresh("demo"));
+        const { state } = await run(url);
+        const app = await open({ databaseUrl: url });
+        const cookie = state.cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+        const checkNow = async () => {
+            const answer = await app.send(
+                "/api/uptime/check",
+                "POST",
+                { id: "demo-m1" },
+                {
+                    cookie,
+                },
+            );
+            expect(answer.status).toBe(200);
+            await app.settle();
+        };
+        const website = async () => {
+            const [row] = await app.db.select().from(monitors).where(eq(monitors.id, "demo-m1"));
+            return row!;
+        };
+        const open_ = async () =>
+            (
+                await app.db.select().from(incidents).where(eq(incidents.monitorId, "demo-m1"))
+            ).filter((i: { resolvedAt: number | null }) => i.resolvedAt === null);
+        const alerts = () => app.notifier.sent.map((s) => [s.kind, s.notice.event]).sort();
+
+        app.world.down.add("https://acme.example");
+        await checkNow();
+        expect((await website()).state).toBe("down");
+        expect(await open_()).toHaveLength(1);
+        expect(alerts()).toEqual([
+            ["email", "monitor.down"],
+            ["slack", "monitor.down"],
+        ]);
+
+        const recorded = (await app.rows(checks)).length;
+        expect(await app.checkDue(Date.now() + 2 * 86_400_000)).toBe(0);
+        expect(await app.rows(checks)).toHaveLength(recorded);
+
+        app.world.down.clear();
+        app.notifier.sent.length = 0;
+        await checkNow();
+        expect((await website()).state).toBe("up");
+        expect(await open_()).toEqual([]);
+        expect(alerts()).toEqual([
+            ["email", "monitor.up"],
+            ["slack", "monitor.up"],
+        ]);
+    });
+
+    it("drops an older Check now that ends after a newer one, on a sample monitor too", async () => {
+        const url = at(await fresh("demo"));
+        const { state } = await run(url);
+        const asked = Promise.withResolvers<void>();
+        const released = Promise.withResolvers<void>();
+        let looks = 0;
+        // The first look fails, and only after the second has passed.
+        const probe = Layer.succeed(Probe, {
+            http: () =>
+                Effect.suspend(() => {
+                    if (looks++ > 0)
+                        return Effect.succeed({
+                            status: 200,
+                            body: "",
+                            latencyMs: 5,
+                            timing: null,
+                        });
+                    asked.resolve();
+                    return Effect.andThen(
+                        Effect.promise(() => released.promise),
+                        Effect.fail(new ProbeFailed({ reason: "connection refused" })),
+                    );
+                }),
+        } as any);
+        const app = await open({ databaseUrl: url, probe });
+        const cookie = state.cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+        const checkNow = () => app.send("/api/uptime/check", "POST", { id: "demo-m1" }, { cookie });
+
+        const older = checkNow();
+        await asked.promise;
+        await Bun.sleep(5);
+        expect((await checkNow()).status).toBe(200);
+        released.resolve();
+        expect((await older).status).toBe(200);
+
+        const [website] = await app.db.select().from(monitors).where(eq(monitors.id, "demo-m1"));
+        expect(website!.state).toBe("up");
+    });
+
+    it("adds one example of each problem state, and they hold while the app runs", async () => {
+        const url = at(await fresh("demo"));
+        const { state } = await seed(url, {
+            problems: true,
+            baseURL: "http://localhost:5179",
+            secret: "x".repeat(40),
+        });
+        // As the real one: the page is asked once a minute at most, so a second look gets the same answer.
+        const answered = Date.now();
+        const probe = Layer.succeed(Probe, {
+            statusPage: () => Effect.succeed({ at: answered, error: "it did not answer" }),
+        } as any);
+        const app = await open({ databaseUrl: url, probe });
+        const cookie = state.cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+        const get = async (path: string) => {
+            const answer = await app.send(path, "GET", undefined, { cookie });
+            expect(answer.status).toBe(200);
+            return answer.json();
+        };
+        const shown = async () => {
+            const { monitors: list } = await get("/api/uptime/overview");
+            const { items } = await get("/api/uptime/locations");
+            return {
+                monitors: Object.fromEntries(
+                    list
+                        .filter((m: MonitorView) => m.group === "Problems")
+                        .map((m: MonitorView) => [
+                            m.name,
+                            m.broken.length > 0 ? "Check broke" : statusOf(m).label,
+                        ]),
+                ),
+                locations: Object.fromEntries(
+                    items.map((l: { name: string; status: string }) => [l.name, l.status]),
+                ),
+                refused: items.flatMap((l: { name: string; lastFailure: unknown }) =>
+                    l.lastFailure ? [l.name] : [],
+                ),
+            };
+        };
+        const states = {
+            monitors: {
+                Intranet: "Not checked",
+                Search: "Too few answers",
+                Reports: "Check broke",
+                Webhooks: "Retrying 1/3",
+                "New service": "Waiting",
+                "Old API": "Paused",
+                Billing: "Maintenance",
+                "Payment provider": "No answer",
+                "Staging certificate": "Up",
+            },
+            locations: {
+                "This server": "online",
+                Frankfurt: "online",
+                Mumbai: "online",
+                Virginia: "offline",
+                Sydney: "offline",
+                Tokyo: "waiting",
+                London: "upgrade",
+            },
+            refused: ["Virginia"],
+        };
+        expect(await shown()).toEqual(states);
+
+        const recorded = (await app.rows(checks)).length;
+        const later = Date.now() + 86_400_000;
+        expect(await app.checkDue(later)).toBe(0);
+        await app.sweep(later);
+        await app.settle();
+        expect(await app.rows(checks)).toHaveLength(recorded);
+        expect(app.notifier.sent).toEqual([]);
+        expect(await shown()).toEqual(states);
+
+        // Two clicks on "Check now" get one answer of the page, and it is counted once.
+        const ofProvider = async () =>
+            (await app.db.select().from(checks).where(eq(checks.monitorId, "demo-x8"))).length;
+        const before = await ofProvider();
+        for (let i = 0; i < 2; i++) {
+            const answer = await app.send(
+                "/api/uptime/check",
+                "POST",
+                { id: "demo-x8" },
+                {
+                    cookie,
+                },
+            );
+            expect(answer.status).toBe(200);
+        }
+        expect(await ofProvider()).toBe(before + 1);
+
+        const channel = await get("/api/uptime/channel/demo-c2");
+        expect(channel.lastFailure.reason).toContain("550 5.1.1");
+        expect((await get("/api/uptime/public-status?slug=acme-problems")).overall).toBe(
+            "maintenance",
+        );
+
+        // Without the option the next run takes them all away again.
+        await run(url);
+        expect(await app.rows(monitors)).toHaveLength(8);
+        expect(await app.rows(maintenance)).toEqual([]);
     });
 
     it("goes by the database it is connected to, not the one in the address's path", async () => {
