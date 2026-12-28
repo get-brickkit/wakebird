@@ -9,6 +9,7 @@ import { agentsSignIn } from "./auth";
 import { bootstrapAdmin, issueSetupLink } from "./bootstrap";
 import { clientIp } from "./client-ip";
 import { mountEndpoints, staticDirFromEnv } from "./endpoints";
+import { endLeftClaims } from "./left-claims";
 import { migrate } from "./migrate";
 import { ignoredDatabase } from "./pg";
 import { runWorker } from "./worker";
@@ -25,12 +26,25 @@ const migrations =
     process.env.UPTIME_MIGRATIONS_DIR ??
     (process.argv[2] === "start" && existsSync("drizzle") ? "drizzle" : undefined);
 if (migrations) {
+    // As the first process of a container, one without a listener ignores a signal, and Brick listens only once it
+    // serves. Migrations are one transaction, and the claims one statement, so nothing is left half done.
+    let starting = true;
+    for (const signal of ["SIGINT", "SIGTERM"] as const)
+        process.on(signal, () => {
+            if (starting || process.listenerCount(signal) === 1) process.exit(0);
+        });
     const address = Redacted.value(await Effect.runPromise(databaseUrl));
     for (const warning of [tls.warning, ignoredDatabase(address)])
         if (warning) console.warn(warning);
     await migrate(address, migrations, tls.ssl);
+    await endLeftClaims(address, tls.ssl).catch((error) =>
+        console.warn("[uptime] Could not look for work that a killed server left:", error),
+    );
+    starting = false;
 }
 
+/** Docker kills a container 10 seconds after it asks it to stop. */
+const STOP_LIMIT_MS = 8_000;
 const live = appLayer();
 
 const firstUser = Layer.effectDiscard(
@@ -70,11 +84,29 @@ const plainHttp = Layer.effectDiscard(
     }),
 );
 
+/** Checks, alerts and mails end by themselves. This is for a backup, or a database that does not answer. */
+const lastResort = Brick.background(
+    "stop",
+    Effect.never.pipe(
+        Effect.ensuring(
+            Effect.sync(
+                () =>
+                    void setTimeout(() => {
+                        console.warn(
+                            "[uptime] Stopped before all work had ended. The next start goes on with it.",
+                        );
+                        process.exit(0);
+                    }, STOP_LIMIT_MS).unref(),
+            ),
+        ),
+    ),
+);
+
 const app = Brick.App({
     services: [uptime],
     storage: cache,
     clientIp,
-    layer: Layer.provideMerge(Layer.mergeAll(firstUser, noPages, plainHttp), live),
+    layer: Layer.provideMerge(Layer.mergeAll(firstUser, noPages, plainHttp, lastResort), live),
     config: { databaseUrl },
     events: { dispatch: { intervalMs: 500 } },
     requestLogging: false,

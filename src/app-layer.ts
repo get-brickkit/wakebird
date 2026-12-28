@@ -1,12 +1,12 @@
 import { background } from "@brickkit/core";
-import { Effect, Layer, Redacted } from "effect";
+import { Deferred, Effect, Layer, Redacted } from "effect";
 import { createReadApi } from "./api";
 import { authSecret as developmentSecret, createAuth } from "./auth";
 import { createChecks } from "./check";
 import { defaultTxt, type TxtLookup } from "./domains";
 import { createImporter } from "./import";
 import { createMailer } from "./mail";
-import { Mailer, Notifier, notifierLayer } from "./notify";
+import { Mailer, Notifier, notifierLayer, STOP_MS } from "./notify";
 import { makePace } from "./pace";
 import { openDatabase } from "./pg";
 import { Probe, probeLayer } from "./probe";
@@ -138,6 +138,12 @@ export function appLayer(options: MonitorAppOptions = {}) {
             createChecks({ db, brickDb: database.Database, events: uptime.events }),
         ),
     );
+    // Brick ends background work first, and then waits for the sweep in hand, whose sites may hang.
+    const checksEnd = Layer.unwrap(
+        Effect.map(Effect.service(Checks), ({ stop }) =>
+            background("checks", Effect.never.pipe(Effect.ensuring(stop))),
+        ),
+    );
     const importer = Layer.effect(Importer)(
         Effect.gen(function* () {
             const { net } = yield* Network;
@@ -162,11 +168,36 @@ export function appLayer(options: MonitorAppOptions = {}) {
         Layer.unwrap(Effect.map(Effect.service(Network), ({ net }) => probeLayer(net)));
     const notifier =
         options.notifier ??
-        Layer.unwrap(Effect.map(Effect.service(Network), ({ net }) => notifierLayer(net)));
+        Layer.unwrap(
+            Effect.gen(function* () {
+                const { net } = yield* Network;
+                const stopped = yield* Deferred.make<void>();
+                const end = Effect.sync(
+                    () =>
+                        void setTimeout(
+                            () => Deferred.doneUnsafe(stopped, Effect.void),
+                            STOP_MS,
+                        ).unref(),
+                );
+                return Layer.merge(
+                    notifierLayer(net, undefined, Deferred.await(stopped)),
+                    background("alerts", Effect.never.pipe(Effect.ensuring(end))),
+                );
+            }),
+        );
 
     return reads.pipe(
         Layer.provideMerge(
-            Layer.mergeAll(auth, queries, checks, importer, writes, probe, notifier, pace),
+            Layer.mergeAll(
+                auth,
+                queries,
+                Layer.provideMerge(checksEnd, checks),
+                importer,
+                writes,
+                probe,
+                notifier,
+                pace,
+            ),
         ),
         Layer.provideMerge(mail),
         Layer.provideMerge(Layer.mergeAll(settings, db, network)),

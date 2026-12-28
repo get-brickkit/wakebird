@@ -176,12 +176,13 @@ const stillTold = (db: any, channel: Channel, rows: readonly WaitingAlert[]) =>
         });
     });
 
-const toldAs = ({ told }: NotifyFailed) =>
-    told === "maybe" ? "slow" : told === "no" ? "unsent" : "failed";
+const toldAs = ({ told, stopped }: NotifyFailed) =>
+    stopped ? "stopped" : told === "maybe" ? "slow" : told === "no" ? "unsent" : "failed";
 
 /** How the channel does, by what its Apprise URLs or its only address answered. */
 export const wentOf = (results: readonly Part["result"][]): Went => {
     const failed = results.filter((result) => typeof result !== "string");
+    if (failed.some((e) => e.stopped)) return "stopped";
     const limits = failed.filter((e) => e.limited);
     if (limits.length > 0) {
         const waits = limits.flatMap((e) => e.limited!.waitMs ?? []);
@@ -212,7 +213,8 @@ export const afterFailure = (
     /** In a message about many. Another one in it may be the reason, so this one does not get a time of its own. */
     among = false,
 ): Pick<Later, "counts" | "dead" | "set"> & { show?: boolean } => {
-    if (typeof went === "object" || went === "rejected") return { counts: false };
+    if (typeof went === "object" || went === "rejected" || went === "stopped")
+        return { counts: false };
     // The channel goes on without this one.
     const seen = asSeen(went, failing);
     const goesOn = seen !== "failed" && seen !== "unsent";

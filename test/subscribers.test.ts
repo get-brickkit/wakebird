@@ -334,6 +334,26 @@ describe("subscriber mail", () => {
         }
     }, 30_000);
 
+    it("ends a team alert that a mail server never answers for, in the time that a stop has", async () => {
+        const sink = await slowSmtp(1);
+        try {
+            sink.answer.delay = -1;
+            const alert = Effect.runPromise(
+                Effect.gen(function* () {
+                    yield* (yield* Mailer).send({ to: "a@b.com", subject: "s", text: "t" });
+                }).pipe(Effect.flip, Effect.provide(sink.mailer.layer)),
+            );
+            while (sink.got.length === 0) await Bun.sleep(10);
+            const from = Date.now();
+            sink.mailer.stop();
+            // It goes back to the outbox, and no try is used up.
+            expect(await alert).toMatchObject({ stopped: true, told: "maybe" });
+            expect(Date.now() - from).toBeLessThan(8_000);
+        } finally {
+            sink.close();
+        }
+    }, 30_000);
+
     it("keeps the page's title on one line of the subject, and says nothing of a locked page", () => {
         const base = {
             to: "a@b.com",
@@ -875,6 +895,16 @@ suite("updates by email", () => {
 
                 Object.assign(sink.answer, { delay: 0, silentAt: "" });
                 const next = await openApp({ mailer: undefined, databaseUrl: TEST_DATABASE_URL! });
+                const left = await next.db
+                    .select({ status: outbox.status, attempts: outbox.attempts })
+                    .from(outbox)
+                    .where(eq(outbox.listener, "mail-subscriber"));
+                // One that nobody has keeps its tries. The other may have arrived.
+                expect(left).toEqual([
+                    handedOver
+                        ? { status: "delivered", attempts: 1 }
+                        : { status: "pending", attempts: 0 },
+                ]);
                 await next.db.update(outbox).set({ availableAt: new Date(0) });
                 await next.settle();
                 expect(sink.got).toHaveLength(1);

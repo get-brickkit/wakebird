@@ -30,6 +30,8 @@ export class NotifyFailed extends Data.TaggedError("NotifyFailed")<{
      * told only some of its services. "no": the request never left, so this try repeats nothing.
      */
     readonly told?: "some" | "maybe" | "no";
+    /** The app stopped before the answer. That says nothing about the service, and uses up no try. */
+    readonly stopped?: boolean;
 }> {
     // What Brick stores in the outbox and writes to the log.
     override get message() {
@@ -437,10 +439,19 @@ type Requester = (
     options: RequestOptions,
 ) => Promise<{ status: number; body?: string; retryAfter?: string }>;
 
-const post = (net: Net, request: Requester, out: Outgoing, onSent?: () => void) => {
+/** How long an alert may still wait for its answer when the app stops. Docker kills a container after 10 seconds. */
+export const STOP_MS = 3_000;
+
+const post = (
+    net: Net,
+    request: Requester,
+    stopped: Effect.Effect<unknown>,
+    out: Outgoing,
+    onSent?: () => void,
+) => {
     const limit = out.timeoutMs ?? 10_000;
     let sent = false;
-    return Effect.tryPromise({
+    const sending = Effect.tryPromise({
         try: async (signal) => {
             const answer = await request(net, out.url, {
                 method: out.method,
@@ -506,6 +517,19 @@ const post = (net: Net, request: Requester, out: Outgoing, onSent?: () => void) 
             ),
         ),
     );
+    // First, so that nothing is sent any more once the app has stopped.
+    return Effect.raceFirst(
+        Effect.flatMap(stopped, () =>
+            Effect.fail(
+                new NotifyFailed({
+                    reason: "the app stopped before the answer",
+                    told: sent ? "maybe" : "no",
+                    stopped: true,
+                }),
+            ),
+        ),
+        sending,
+    );
 };
 
 export const APPRISE_AT_ONCE = 5;
@@ -536,13 +560,19 @@ export const within = (
 };
 
 /** Sends every request even when one fails, so a dead Apprise URL does not silence the ones after it. */
-const postAll = (net: Net, request: Requester, outs: Outgoing[], onSent?: () => void) =>
+const postAll = (
+    net: Net,
+    request: Requester,
+    stopped: Effect.Effect<unknown>,
+    outs: Outgoing[],
+    onSent?: () => void,
+) =>
     Effect.flatMap(Clock.currentTimeMillis, (now) =>
         Effect.forEach(
             outs,
             (out, i) =>
                 within(now + APPRISE_LIMIT_MS, (mark) =>
-                    post(net, request, out, () => {
+                    post(net, request, stopped, out, () => {
                         mark();
                         onSent?.();
                     }),
@@ -553,6 +583,7 @@ const postAll = (net: Net, request: Requester, outs: Outgoing[], onSent?: () => 
                             limited: e.limited,
                             rejected: e.rejected,
                             told: e.told,
+                            stopped: e.stopped,
                             reason: outs.length > 1 ? `URL ${i + 1}: ${e.reason}` : e.reason,
                         }),
                     ),
@@ -569,13 +600,19 @@ const postAll = (net: Net, request: Requester, outs: Outgoing[], onSent?: () => 
                           limited: failed.every((e) => e.limited) ? failed[0]!.limited : undefined,
                           rejected: failed.every((e) => e.rejected),
                           told: failed[0]!.told,
+                          stopped: failed.some((e) => e.stopped),
                       }),
                   )
                 : Effect.void;
         }),
     );
 
-export const notifierLayer = (net: Net, request: Requester = guardedRequest) =>
+export const notifierLayer = (
+    net: Net,
+    request: Requester = guardedRequest,
+    /** Ends when the app stops and an alert on its way has had its moment. */
+    stopped: Effect.Effect<unknown> = Effect.never,
+) =>
     Layer.effect(
         Notifier,
         Effect.gen(function* () {
@@ -589,10 +626,10 @@ export const notifierLayer = (net: Net, request: Requester = guardedRequest) =>
                               text: notice.text,
                           })
                         : channel.kind === "apprise"
-                          ? postAll(net, request, outgoing(channel, notice), onSent)
+                          ? postAll(net, request, stopped, outgoing(channel, notice), onSent)
                           : Effect.forEach(
                                 outgoing(channel, notice),
-                                (out) => post(net, request, out, onSent),
+                                (out) => post(net, request, stopped, out, onSent),
                                 { discard: true },
                             ),
             };

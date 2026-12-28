@@ -1,6 +1,6 @@
 import * as Brick from "@brickkit/core";
 import { and, desc, eq, isNull, lt, notLike, or, sql } from "drizzle-orm";
-import { Effect } from "effect";
+import { Deferred, Effect } from "effect";
 import { isFraming } from "../web/shared/address";
 import { isLocated } from "../web/shared/locations";
 import type { Timing } from "../web/shared/timing";
@@ -386,9 +386,16 @@ export function createChecks(deps: {
               )
             : Effect.succeed(m.lastCheckedAt);
 
+    const stopping = Deferred.makeUnsafe<void>();
+    /** Null: the server stops, and a check that it cuts off for that is no result. */
+    const judgeUntilStop = (m: Target, now?: number) =>
+        Effect.raceFirst(Effect.as(Deferred.await(stopping), null), judge(m, now));
+
+    /** Null when the server stopped before there was a result. */
     const checkMonitor = (m: MonitorRow, now = Date.now()) =>
         Effect.gen(function* () {
-            const outcome = yield* judge(m, now);
+            const outcome = yield* judgeUntilStop(m, now);
+            if (outcome === null) return null;
             if (alreadyCounted(yield* lastRun(m), outcome)) return outcome;
             // The answer can be newer than the sweep this check belongs to, when someone looked in between.
             const at = Math.max(now, outcome.askedAt ?? now);
@@ -618,7 +625,7 @@ export function createChecks(deps: {
                 .where(eq(monitors.id, m.id)) as Effect.Effect<unknown, Error>;
         });
 
-    const rounds = createRounds({ db, brickDb, events, judge, record });
+    const rounds = createRounds({ db, brickDb, events, judge: judgeUntilStop, record });
     /**
      * A call from Alertmanager, or (with none) the regular look at what it last said. A look is always written
      * down, so uptime is measured over time; a call only when it changes the monitor, however often it repeats.
@@ -720,6 +727,8 @@ export function createChecks(deps: {
 
     const checkDue = (now = Date.now()) =>
         Effect.gen(function* () {
+            // Brick goes on with its schedules until the last delivery has ended.
+            if (Deferred.isDoneUnsafe(stopping)) return 0;
             const all = (yield* q(() =>
                 db.select().from(monitors).where(eq(monitors.paused, false)),
             )) as MonitorRow[];
@@ -769,5 +778,8 @@ export function createChecks(deps: {
             );
         });
 
-    return { checkMonitor, record, heed, checkDue, prune, windows, rounds };
+    /** Cuts off the checks that wait for an answer: the app stops only when its last sweep ends. */
+    const stop = Deferred.succeed(stopping, undefined);
+
+    return { checkMonitor, record, heed, checkDue, prune, windows, rounds, stop };
 }

@@ -1,8 +1,9 @@
 import { and, eq } from "drizzle-orm";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import { Mailer, NotifyFailed } from "../../../notify";
 import { pageLink } from "../../../pages";
 import { subscriberMail } from "../../../subscribers";
+import { putBack } from "../../../waiting-alerts";
 import { monitors } from "../resources/monitor/monitors.table";
 import { statusPages } from "../resources/status-page/status-pages.table";
 import { statusSubscribers } from "../tables/status-subscribers.table";
@@ -25,7 +26,7 @@ export const mailSubscriber = uptime.listener({
     retry: (e) => (e._tag === "NotifyFailed" && e.permanent ? "dead" : "retry"),
     // Above the longest send: connecting, then about ten answers of up to two minutes each (src/mail.ts).
     claimTimeout: "30 minutes",
-    run: function* ({ payload: { subscriberId, update } }) {
+    run: function* ({ deliveryId, attempt, payload: { subscriberId, update } }) {
         const db = yield* Db;
         const [found] = (yield* q(() =>
             db
@@ -75,8 +76,16 @@ export const mailSubscriber = uptime.listener({
                 }),
             )
             .pipe(
-                Effect.catch((e) => {
+                Effect.catch((e): Effect.Effect<void, unknown> => {
                     const reason = e.reason.replaceAll(to, "the subscriber");
+                    // Nobody has it, and the next start sends it.
+                    if (e.stopped && !e.maybeSent)
+                        return Effect.gen(function* () {
+                            const at = yield* Clock.currentTimeMillis;
+                            const row = { id: deliveryId, attempts: attempt };
+                            yield* putBack(db, row, { at, counts: false, reason });
+                            return yield* Effect.interrupt;
+                        });
                     // Retrying would mail a slow server's subscriber again and again.
                     return e.maybeSent
                         ? Effect.logWarning(`Subscriber mail not answered, not resent: ${reason}`)
