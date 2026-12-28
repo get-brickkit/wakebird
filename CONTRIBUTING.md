@@ -15,6 +15,21 @@ bun run dev            # API on :4000, page on :5179
 
 No Docker? Point `DATABASE_URL` in `.env` at any Postgres.
 
+The sample monitors are never checked by themselves, because their addresses do not exist. "Check now" checks one as on a real server, and it alerts the sample channels. Checkout is also checked from two made-up places, so it only says that they have not answered. `bun scripts/demo.ts --problems` adds one example of each problem state: locations that are offline or never called, mail that was refused, monitors that nothing checks, and more.
+
+## Pictures in the README
+
+`scripts/screenshots.ts` takes all the stills of `.github/readme` in light and dark, with fresh sample data. It needs the running app in the self-hosted edition, and a browser that is not a dependency here:
+
+```sh
+UPTIME_EDITION=self-hosted bun run dev    # in another terminal
+PLAYWRIGHT_CORE=/path/to/node_modules/playwright-core CHROMIUM=/path/to/chrome bun scripts/screenshots.ts
+```
+
+Look at every picture, and commit those where the app changed. `--out <folder>` writes them elsewhere, to compare first.
+
+`agent.gif` is made by hand: 1200 x 948, about 16 seconds, one file for both themes. Above, a terminal in which the request is typed, then the three tool calls (`setup_monitoring`, `update_status_page`, `list_monitors`) and the first sentence of the answer. Below, the browser in dark: the empty Monitors page, the same page with three monitors, then the status page in the Midnight theme. Take them from a real session of an agent on an empty server, and time the typing and the pauses for reading.
+
 ## Checks
 
 Run all five before you open a pull request:
