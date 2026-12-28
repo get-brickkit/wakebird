@@ -49,10 +49,23 @@ const sign = (name: string, issuer: string, extensions: string, from = -10, to =
         ].join("\n"),
     );
     openssl(
-        ...["ca", "-batch", "-notext", "-config", at(`${name}.cnf`)],
-        ...["-cert", at(`${issuer}.pem`), "-keyfile", at(`${issuer}.key`)],
-        ...["-in", at(`${name}.csr`), "-out", at(`${name}.pem`)],
-        ...["-startdate", time(from), "-enddate", time(to)],
+        "ca",
+        "-batch",
+        "-notext",
+        "-config",
+        at(`${name}.cnf`),
+        "-cert",
+        at(`${issuer}.pem`),
+        "-keyfile",
+        at(`${issuer}.key`),
+        "-in",
+        at(`${name}.csr`),
+        "-out",
+        at(`${name}.pem`),
+        "-startdate",
+        time(from),
+        "-enddate",
+        time(to),
     );
 };
 const names = (list: string) => `subjectAltName=${list}`;
@@ -287,7 +300,12 @@ const CERT = { type: "cert", url: "https://site.test/", retries: 0 };
 
 describe("a location and a server of different versions", () => {
     const job = (ignoreTls: boolean, rest: Partial<Job> = {}): Job => {
-        const { orgId, components, degradedIsDown, ...monitor } = target("https://x.test/", {
+        const {
+            orgId: _org,
+            components: _parts,
+            degradedIsDown: _degraded,
+            ...monitor
+        } = target("https://x.test/", {
             ignoreTls,
         });
         return { lease: "", monitor, ...rest };

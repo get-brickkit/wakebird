@@ -1,5 +1,5 @@
 /** Where the server runs while `scripts/smoke.ts` uses it: as the image in Docker, or as a compiled file right here. */
-import { chmodSync, mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { $ } from "bun";
@@ -7,6 +7,7 @@ import { $ } from "bun";
 type Env = Record<string, string>;
 
 export interface App {
+    running: () => Promise<boolean>;
     log: () => Promise<string>;
     /** Asks it to stop as Docker does: SIGTERM, and SIGKILL after ten seconds. Gives back the exit code. */
     stop: () => Promise<number>;
@@ -43,10 +44,15 @@ const healthy = async () =>
 async function started(run: () => App | Promise<App>) {
     if (await healthy().catch(() => false)) throw new Error(`Another server runs on ${origin}`);
     const app = await run();
-    await until("the app to start", healthy, 30).catch(async (error) => {
+    let ended = false;
+    try {
+        const ready = async () => (ended = !(await app.running())) || (await healthy());
+        await until("the app to start", ready, 30);
+        if (ended) throw new Error("The app ended before it was ready. Its output is above.");
+    } catch (error) {
         console.error(await app.log());
         throw error;
-    });
+    }
     return app;
 }
 
@@ -87,6 +93,8 @@ export async function docker(): Promise<Place> {
         await $`docker rm -f ${name}`.quiet().nothrow();
         await $`docker run -d --name ${name} --network smoke --add-host=host.docker.internal:host-gateway -v ${folder}:/smoke:ro -e NODE_EXTRA_CA_CERTS=/smoke/cert.pem ${options} ${given} ${image}`.quiet();
         return {
+            running: async () =>
+                (await $`docker inspect -f {{.State.Running}} ${name}`.text()).trim() === "true",
             log: () => $`docker logs ${name} 2>&1`.quiet().nothrow().text(),
             stop: async () => {
                 await $`docker stop -t ${STOP_SECONDS} ${name}`.quiet();
@@ -116,7 +124,16 @@ export async function docker(): Promise<Place> {
 }
 
 /** `databaseUrl` names a database that this makes and deletes, so its name must have "smoke" in it. */
-export async function compiled(databaseUrl: string): Promise<Place> {
+export async function compiled(databaseUrl: string, builds: string[]): Promise<Place> {
+    const rootOf = (file: string) => resolve(dirname(file), "..");
+    for (const file of builds) {
+        const root = rootOf(file);
+        const missing = ["drizzle", "dist"].filter((name) => !existsSync(join(root, name)));
+        if (missing.length > 0)
+            throw new Error(
+                `${file} needs ${missing.join("/ and ")}/ in ${root}. Build into the checkout: bun run build && node_modules/.bin/brick build --outdir .tmp-build`,
+            );
+    }
     const name = new URL(databaseUrl).pathname.slice(1);
     if (!/^[a-z0-9_]*smoke[a-z0-9_]*$/.test(name))
         throw new Error(
@@ -133,7 +150,7 @@ export async function compiled(databaseUrl: string): Promise<Place> {
     const running = new Set<Bun.Subprocess>();
     const run = (what: string, file: string, env: Env): App => {
         const log = Bun.file(join(folder, `${what}.log`));
-        const root = resolve(dirname(file), "..");
+        const root = rootOf(file);
         const child = Bun.spawn([resolve(file)], {
             cwd: folder,
             env: {
@@ -153,6 +170,7 @@ export async function compiled(databaseUrl: string): Promise<Place> {
         });
         running.add(child);
         return {
+            running: async () => child.exitCode === null && child.signalCode === null,
             log: async () =>
                 (await log.text()) + (await Bun.file(join(folder, `${what}.err`)).text()),
             stop: async () => {

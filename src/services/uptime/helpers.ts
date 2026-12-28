@@ -6,7 +6,6 @@ import { Actor } from "./actor";
 import { Db, Settings } from "./context";
 import { channels } from "./resources/channel/channels.table";
 import { statusPages } from "./resources/status-page/status-pages.table";
-import type { LookSettings } from "../../../web/shared/designs";
 import { instanceSettings } from "./tables/instance-settings.table";
 import { member } from "./tables/member.table";
 import { user } from "./tables/user.table";

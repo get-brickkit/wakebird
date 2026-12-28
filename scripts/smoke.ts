@@ -26,7 +26,9 @@ import { bucket, LOGIN, mailServer, website } from "./smoke/servers";
 
 const [build = "wakebird:smoke", lastRelease] = process.argv.slice(2);
 const databaseUrl = process.env.SMOKE_DATABASE_URL;
-const place = await (databaseUrl ? compiled(databaseUrl) : docker());
+const place = await (databaseUrl
+    ? compiled(databaseUrl, lastRelease ? [build, lastRelease] : [build])
+    : docker());
 const { origin, here } = place;
 const login = { email: "smoke@example.com", password: "correct horse battery" };
 const fixture = (name: string) => Bun.file(join(import.meta.dir, "../test/fixtures", name));

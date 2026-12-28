@@ -163,11 +163,11 @@ describe("the mark of the static site", () => {
 describe("a click before the app runs", () => {
     it("is made once for each button when the app is ready, and later ones are left alone", () => {
         const page = {} as any;
-        let listen = (_: unknown) => {};
+        let listen = (_event: unknown) => {};
         const script = KEEP_EARLY_CLICKS.replace(/<\/?script>/g, "");
         new Function("globalThis", "addEventListener", script)(
             page,
-            (_: string, listener: typeof listen) => (listen = listener),
+            (_type: string, listener: typeof listen) => (listen = listener),
         );
         let clicks = 0;
         const button = { click: () => clicks++ };

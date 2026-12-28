@@ -1,9 +1,12 @@
 # Changelog
 
-Write the next release as a new section at the top, headed with the version and the day of the release, as
-`## 0.2.0 (2027-01-31)`. Then run the release workflow on GitHub (Actions → release → Run workflow). It builds the
+A pull request with a change that you can notice writes it under `## Unreleased`, and corrects older text there that
+it makes untrue. To release, give that text a heading with the version and the day of the release, as
+`## 0.2.0 (2027-01-31)`, and leave an empty `## Unreleased` above it. Then run the release workflow on GitHub (Actions → release → Run workflow). It builds the
 image, then publishes the release with that section as its notes. A version that is already released is skipped.
-wakebird.dev/changelog is made from this file.
+wakebird.dev/changelog is made from this file, without the unreleased text.
+
+## Unreleased
 
 ## 0.2.5 (2026-12-28)
 
