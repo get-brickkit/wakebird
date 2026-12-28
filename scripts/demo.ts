@@ -1,12 +1,13 @@
 /**
  * Fills a database with sample data for screenshots and local work, and saves one signed-in browser
- * session for Playwright: `bun scripts/demo.ts [--reset]`.
+ * session for Playwright: `bun scripts/demo.ts [--reset] [--problems]`. `--problems` adds one example of
+ * each problem state.
  */
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { count, eq, getTableName, inArray, is, like, ne, not, sql } from "drizzle-orm";
+import { count, eq, getTableName, is, like, ne, not, sql } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
@@ -27,19 +28,25 @@ import {
     locations,
     monitors,
     statusPages,
+    maintenance,
 } from "../src/schema";
 import { SERVER_LOCATION, SERVER_NAME } from "../web/shared/locations";
+import { writeProblems } from "./demo-problems";
 
 export const DEMO_EMAIL = "demo@acme.example";
 const MIGRATIONS = join(import.meta.dir, "../drizzle");
 /** Every row the script writes has an id that starts so. It deletes only those, and `--reset`. */
 const OWN = "demo-%";
 const DAY = 86_400_000;
-/** Far enough ahead that no monitor is ever due: the sample addresses do not exist. */
+/**
+ * Written as each monitor's last check, far enough ahead that none is ever checked by itself (`isHeld` in src/logic.ts):
+ * the sample addresses do not exist.
+ */
 const NEVER_DUE = 3650 * DAY;
 
 export interface DemoOptions {
     reset?: boolean;
+    problems?: boolean;
     baseURL?: string;
     secret?: string;
     password?: string;
@@ -58,6 +65,7 @@ export function refusal(database: string, foreign: number, reset: boolean): stri
 export async function seed(databaseUrl: string, options: DemoOptions = {}) {
     const {
         reset = false,
+        problems = false,
         baseURL = "http://localhost:5179",
         password = randomBytes(12).toString("base64url"),
         now = Date.now(),
@@ -135,7 +143,10 @@ export async function seed(databaseUrl: string, options: DemoOptions = {}) {
         if ((await teamOf()).length === 0) await createTeam(auth, "Acme", me.id);
         const [team] = await teamOf();
 
-        await db.transaction((tx) => writeSample(tx, team!.id, now));
+        await db.transaction(async (tx) => {
+            await writeSample(tx, team!.id, now);
+            if (problems) await writeProblems(tx, team!.id, now, now + NEVER_DUE);
+        });
 
         const signedIn = await auth.api.signInEmail({
             body: { email: DEMO_EMAIL, password },
@@ -221,10 +232,9 @@ const BAD_DAYS = [
 ] as const;
 
 async function writeSample(db: any, orgId: string, now: number) {
-    const ids = MONITORS.map(([id]) => id);
     for (const table of [checks, dailyStats, incidents, locationChecks])
-        await db.delete(table).where(inArray(table.monitorId, ids));
-    for (const table of [monitors, channels, statusPages, locations])
+        await db.delete(table).where(like(table.monitorId, OWN));
+    for (const table of [monitors, channels, statusPages, locations, maintenance])
         await db.delete(table).where(like(table.id, OWN));
 
     await db.insert(channels).values([
@@ -274,6 +284,8 @@ async function writeSample(db: any, orgId: string, now: number) {
             group,
             intervalSec: interval,
             state,
+            // One "Check now" is then enough to open an incident and alert.
+            retries: 0,
             failures: state === "down" ? 9 : 0,
             failingSince: state === "down" ? now - 260_000 : null,
             lastCheckedAt: now + NEVER_DUE,
@@ -398,11 +410,14 @@ async function writeSample(db: any, orgId: string, now: number) {
 
 if (import.meta.main) {
     try {
-        const { values } = parseArgs({ options: { reset: { type: "boolean" } } });
+        const { values } = parseArgs({
+            options: { reset: { type: "boolean" }, problems: { type: "boolean" } },
+        });
         const databaseUrl = process.env.DATABASE_URL;
         if (!databaseUrl) throw new Error("Set DATABASE_URL (see .env.example).");
         const { email, password, state } = await seed(databaseUrl, {
             reset: values.reset,
+            problems: values.problems,
             baseURL: process.env.BASE_URL || undefined,
             password: process.env.DEMO_PASSWORD || undefined,
         });
