@@ -1,7 +1,7 @@
 import * as Brick from "@brickkit/core";
 import { Effect, Schema } from "effect";
 import { ApiError, type ReadApi } from "./api";
-import { MCP_WRITE_SCOPE } from "./auth";
+import { MCP_WRITE_SCOPE } from "./agents";
 import { CHANNEL_SPECS } from "../web/shared/channel-kinds";
 import { LOCATION_RULES } from "../web/shared/locations";
 import { MIN_INTERVAL_SEC } from "../web/shared/logic";

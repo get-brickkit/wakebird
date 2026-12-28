@@ -95,6 +95,12 @@ const asked = (model: Model) => {
             verb: "Sign out",
             body: "You will need to sign in again to see your monitors.",
         };
+    if (c.kind === "agent")
+        return {
+            title: `Sign out ${c.name}?`,
+            verb: "Sign out",
+            body: "This takes effect at once: its next request is refused. To connect again, it has to ask you.",
+        };
     const verb =
         c.kind === "member" ||
         c.kind === "subscriber" ||

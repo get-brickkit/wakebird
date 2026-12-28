@@ -886,6 +886,12 @@ Then run \`/mcp\` inside Claude Code and sign in.
 - \`monitors:read\` lets the agent read. The write tools also need \`monitors:write\`, which the allow screen lists when the agent asks for it. An agent that registered without it must register again.
 - Clients register themselves, limited to 10 an hour per address.
 
+### Sign out an agent
+
+Settings, Security lists the agents that you signed in, what each may do and since when. **Sign out** ends its access at once: its next request is refused, and so is a sign-in it had started. To connect again, it has to ask you.
+
+You see and end only your own agents, and an owner cannot see those of others. An agent that uses an API key is not in the list: revoke the key under Settings, API keys.
+
 ### Use an API key
 
 This works on every server, with or without https. Make a key with Read and write access (see [API keys and REST API](/docs/api)), then:
@@ -1049,7 +1055,7 @@ If \`AUTH_SECRET\` changes, everyone signs in again, and the mail password saved
 If the secret leaked, do this in \`~/wakebird\`, or in the folder you installed it in:
 
 1. Stop the app, but not the database. An app that still runs accepts whatever is signed with the old secret, so stop every copy of it.
-2. Sign out every agent. The app has no button for that yet, and signing yourself out does not do it. This also cancels sign-ins that an agent has just started, and open password reset links.
+2. Sign out every agent of everyone, in the database. The button in the app ends one agent of your own, and signing yourself out ends none. This also cancels sign-ins that an agent has just started, and open password reset links.
 3. Put a new \`AUTH_SECRET\` in \`.env\`, and start the app again.
 4. Change the mail password at your mail provider, and enter the new one under Settings, Mail.
 5. Revoke the API keys and make new ones. API keys and push addresses do not come from the secret, so they outlive the change.
@@ -1058,7 +1064,7 @@ For steps 1 and 2:
 
 \`\`\`sh
 docker compose stop app
-docker compose exec db psql -U uptime -d uptime_kit -c 'DELETE FROM oauth_refresh_token; DELETE FROM verification;'
+docker compose exec db psql -U uptime -d uptime_kit -c 'DELETE FROM oauth_consent; DELETE FROM oauth_refresh_token; DELETE FROM verification;'
 \`\`\`
 
 For step 3, after the change in \`.env\`: \`docker compose up -d\`.

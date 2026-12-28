@@ -1245,6 +1245,7 @@ ui-dialog-content.dialog.lg {
     display: block;
     font-size: var(--t-md);
     font-weight: 600;
+    overflow-wrap: anywhere;
 }
 .dialog-head p {
     margin-top: var(--s-1);

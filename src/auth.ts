@@ -20,6 +20,7 @@ import {
     ownerAc,
 } from "better-auth/plugins/organization/access";
 import * as schema from "./auth-schema";
+import { MCP_WRITE_SCOPE } from "./agents";
 import { linkDigest, linkOpens, teamSlug } from "./bootstrap";
 import {
     join,
@@ -47,7 +48,6 @@ export const NO_AGENT_SIGN_IN =
     "An agent cannot sign in on this server: MCP sign-in needs https, and the address of this server (BASE_URL) is plain http. Use an API key instead.";
 
 export const MCP_SCOPE = "monitors:read";
-export const MCP_WRITE_SCOPE = "monitors:write";
 
 const statements = {
     ...defaultStatements,

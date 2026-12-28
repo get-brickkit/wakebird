@@ -1,7 +1,16 @@
 import { describe, expect, it } from "bun:test";
 import { Option } from "effect";
 import { Html } from "foldkit";
-import { Message, SESSION, emptyModel, init, screenOf, update, type ModelType } from "../web/app";
+import {
+    Message,
+    SESSION,
+    emptyModel,
+    init,
+    screenOf,
+    update,
+    view,
+    type ModelType,
+} from "../web/app";
 import { describe as explain } from "../web/commands";
 import { AppRoute, settingsTab, urlToRoute } from "../web/route";
 import {
@@ -1846,7 +1855,12 @@ describe("settings pages and the app frame", () => {
     it("loads what each settings tab needs when it opens", () => {
         const open = at("/settings/security", at("/monitors/m1").model);
         expect(open.model.route).toMatchObject({ _tag: "Settings", tab: "security" });
-        expect(names(open)).toEqual(["LoadWorkspace", "LoadPasskeys", "LoadAccounts"]);
+        expect(names(open)).toEqual([
+            "LoadWorkspace",
+            "LoadPasskeys",
+            "LoadAgents",
+            "LoadAccounts",
+        ]);
         expect(names(at("/settings/profile", open.model))).toEqual([
             "LoadWorkspace",
             "LoadAccounts",
@@ -1938,6 +1952,29 @@ describe("settings pages and the app frame", () => {
         expect(update(signedIn(), Message.ClickedRevokeOthers()).commands?.[0]).toMatchObject({
             args: { op: "revokeOthers", scope: "form:sessions" },
         });
+    });
+
+    it("lists agents, asks before it signs one out, and loads the list again", () => {
+        const agent = { id: "c1", name: "<b>Helper</b>", write: true, since: 0 };
+        const route = AppRoute.Settings({ tab: "security" });
+        const listed = update(signedIn({ route }), Message.LoadedAgents({ agents: [agent] })).model;
+        const ask = { kind: "agent", id: "c1", name: '"<b>Helper</b>"' };
+        const asked = update(listed, Message.ClickedAskDelete(ask)).model;
+        const drawn = JSON.stringify(view(asked, Html.inertHtml as never).body);
+        expect(drawn).toContain("Read and write, since");
+        expect(drawn).toContain("This takes effect at once");
+        const sent = update(asked, Message.ConfirmedDelete());
+        expect(sent.commands?.[0]).toMatchObject({
+            args: { op: "signOutAgent", scope: "agents:list", payload: { id: "c1" } },
+        });
+        const gone = update(
+            sent.model,
+            Message.SucceededMutation({ op: "signOutAgent", scope: "agents:list" }),
+        );
+        expect(names(gone)).toContain("LoadAgents");
+        expect(gone.model.done["agents:list"]).toBe("Agent signed out.");
+        const next = update(gone.model, Message.ClickedSignOutAgent({ id: "c2" })).model;
+        expect(next.done["agents:list"]).toBeUndefined();
     });
 
     it("folds the sidebar and keeps the choice, and the drawer closes on navigation", () => {

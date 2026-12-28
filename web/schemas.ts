@@ -57,6 +57,13 @@ export const Passkey = Schema.Struct({
 });
 export type Passkey = typeof Passkey.Type;
 
+export const Agent = Schema.Struct({
+    id: Schema.String,
+    name: Schema.NullOr(Schema.String),
+    write: Schema.Boolean,
+    since: Schema.Number,
+});
+
 export const ApiKey = Schema.Struct({
     id: Schema.String,
     name: Schema.NullOr(Schema.String),
