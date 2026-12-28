@@ -21,7 +21,12 @@ const NAME_LENGTH = 60;
 
 /** An agent names itself, so without characters that are not seen or that turn the text around them. */
 export const agentName = (name: string | null): string | null => {
-    const shown = [...(name ?? "").replace(/\s+/g, " ").replace(/\p{C}/gu, "").trim()];
+    const shown = [
+        ...(name ?? "")
+            .replace(/\s+/g, " ")
+            .replace(/[\p{C}\p{Default_Ignorable_Code_Point}]/gu, "")
+            .trim(),
+    ];
     if (shown.length === 0) return null;
     return shown.length > NAME_LENGTH
         ? `${shown.slice(0, NAME_LENGTH - 1).join("")}…`

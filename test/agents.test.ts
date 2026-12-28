@@ -91,6 +91,7 @@ describe("the name an agent gives itself", () => {
         expect(agentName("<b>x</b>")).toBe("<b>x</b>");
         expect(agentName("\u{1f426}".repeat(100))).toBe(`${"\u{1f426}".repeat(59)}…`);
         expect(agentName(" \u200b ")).toBeNull();
+        expect(agentName("\u3164")).toBeNull();
         expect(agentName(null)).toBeNull();
     });
 });
