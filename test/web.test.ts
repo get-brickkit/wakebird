@@ -1973,6 +1973,8 @@ describe("settings pages and the app frame", () => {
         );
         expect(names(gone)).toContain("LoadAgents");
         expect(gone.model.done["agents:list"]).toBe("Agent signed out.");
+        const next = update(gone.model, Message.ClickedSignOutAgent({ id: "c2" })).model;
+        expect(next.done["agents:list"]).toBeUndefined();
     });
 
     it("folds the sidebar and keeps the choice, and the drawer closes on navigation", () => {

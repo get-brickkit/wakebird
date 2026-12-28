@@ -57,17 +57,13 @@ const CODE = '{"type":"authorization_code"';
 const field = (name: string, value: string) =>
     sql`strpos(${verification.value}, ${`${JSON.stringify(name)}:${JSON.stringify(value)}`}) > 0`;
 
-/** False when this person has no such agent. */
-export const signOutAgent = (db: any, userId: string, clientId: string): Promise<boolean> =>
+/** Does nothing for an agent that this person does not have. */
+export const signOutAgent = (db: any, userId: string, clientId: string): Promise<void> =>
     db.transaction(async (tx: any) => {
-        let ended = false;
-        for (const table of AGENTS) {
-            const gone = await tx
+        for (const table of AGENTS)
+            await tx
                 .delete(table)
-                .where(and(eq(table.userId, userId), eq(table.clientId, clientId)))
-                .returning({ id: table.id });
-            if (table === oauthConsent) ended = gone.length > 0;
-        }
+                .where(and(eq(table.userId, userId), eq(table.clientId, clientId)));
         // A sign-in that was allowed, and whose code the agent has not used yet.
         await tx
             .delete(verification)
@@ -78,7 +74,6 @@ export const signOutAgent = (db: any, userId: string, clientId: string): Promise
                     field("client_id", clientId),
                 ),
             );
-        return ended;
     });
 
 /** Whose consent a new row of Better Auth's store needs: a token's, or that of the code a token is made from. */

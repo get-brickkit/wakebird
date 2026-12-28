@@ -1064,7 +1064,7 @@ For steps 1 and 2:
 
 \`\`\`sh
 docker compose stop app
-docker compose exec db psql -U uptime -d uptime_kit -c 'DELETE FROM oauth_refresh_token; DELETE FROM verification;'
+docker compose exec db psql -U uptime -d uptime_kit -c 'DELETE FROM oauth_consent; DELETE FROM oauth_refresh_token; DELETE FROM verification;'
 \`\`\`
 
 For step 3, after the change in \`.env\`: \`docker compose up -d\`.

@@ -20,7 +20,8 @@ const consented = async (
     db: any,
     claims: { sub?: unknown; client_id?: unknown; iat?: unknown },
 ): Promise<string[] | null> => {
-    const [consent] = await db
+    // Two answers at the same moment can leave two consents. The list of agents joins them too.
+    const consents: { at: Date; scopes: string[] }[] = await db
         .select({ at: oauthConsent.createdAt, scopes: oauthConsent.scopes })
         .from(oauthConsent)
         .where(
@@ -28,10 +29,9 @@ const consented = async (
                 eq(oauthConsent.userId, String(claims.sub)),
                 eq(oauthConsent.clientId, String(claims.client_id)),
             ),
-        )
-        .limit(1);
-    return consent !== undefined && Math.floor(consent.at.getTime() / 1000) <= Number(claims.iat)
-        ? consent.scopes
+        );
+    return consents.some((c) => Math.floor(c.at.getTime() / 1000) <= Number(claims.iat))
+        ? consents.flatMap((c) => c.scopes)
         : null;
 };
 

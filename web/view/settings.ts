@@ -288,12 +288,15 @@ const agents = (h: H, model: Model): Html =>
                 "Agents you let use your account (MCP). They stay signed in when you sign out.",
         },
         [
+            model.errors.agents
+                ? h.p(
+                      [h.Class("banner problem"), h.Role("alert")],
+                      [`Could not load your agents: ${model.errors.agents}`],
+                  )
+                : h.empty,
             model.agents === null
                 ? model.errors.agents
-                    ? h.p(
-                          [h.Class("banner problem"), h.Role("alert")],
-                          [`Could not load your agents: ${model.errors.agents}`],
-                      )
+                    ? h.empty
                     : h.p([h.Class("muted"), h.Role("status")], ["Loading…"])
                 : listCard(
                       h,

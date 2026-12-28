@@ -124,7 +124,8 @@ describeDatabase("signed-in agents", () => {
         expect((await listOf(user)).map((a) => a.id)).toEqual([other.clientId]);
         await expectStatus(await callMcp(x, other.tokens.access_token), 200);
         await expectStatus(await refreshAgent(x, other.clientId, other.tokens.refresh_token), 200);
-        await expectStatus(await signOut(user, clientId), 404);
+        // Twice is fine: another tab may have been first.
+        await expectStatus(await signOut(user, clientId), 200);
 
         await nextSecond();
         const asked = await askPerson(x, user, clientId, READ);
@@ -165,11 +166,12 @@ describeDatabase("signed-in agents", () => {
         const { access_token } = (await theirs.json()) as Tokens;
 
         expect(await listOf(admin)).toEqual([]);
-        await expectStatus(await signOut(admin, clientId), 404);
+        // Answered as for any agent that is not theirs, and nothing ends.
+        await expectStatus(await signOut(admin, clientId), 200);
         await expectStatus(await signOut(owner, clientId), 200);
         await expectStatus(await callMcp(x, access_token), 401);
         expect(await listOf(owner)).toEqual([]);
-        await expectStatus(await signOut(owner, clientId), 404);
+        await expectStatus(await signOut(owner, clientId), 200);
 
         await expectStatus(await callMcp(x, tokens.access_token), 200);
         await expectStatus(await refreshAgent(x, clientId, tokens.refresh_token), 200);
@@ -225,6 +227,13 @@ describeDatabase("signed-in agents", () => {
             .where(eq(oauthConsent.clientId, clientId));
         expect((await listOf(user))[0]!.write).toBe(false);
         expect(await write()).toBe("refused");
+        // Two answers at the same moment leave two consents, and the agent may do what either allows.
+        const [consent] = await x.rows(oauthConsent);
+        await x.db
+            .insert(oauthConsent)
+            .values({ ...consent, id: "second", scopes: ["monitors:read", "monitors:write"] });
+        expect(await listOf(user)).toMatchObject([{ id: clientId, write: true }]);
+        expect(await write()).toBe("done");
     });
 
     for (const [what, trigger] of [

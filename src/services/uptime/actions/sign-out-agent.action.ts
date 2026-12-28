@@ -1,5 +1,4 @@
 import { Effect, Schema } from "effect";
-import * as Brick from "@brickkit/core";
 import { signOutAgent as end } from "../../../agents";
 import { Actor } from "../actor";
 import { Db } from "../context";
@@ -13,8 +12,7 @@ export const signOutAgent = uptime.action({
     execute: function* ({ input }) {
         const db = yield* Db;
         const { user: me } = yield* Actor;
-        if (!(yield* Effect.promise(() => end(db, me.id, input.id))))
-            return yield* new Brick.NotFound({ message: "This agent is not signed in" });
+        yield* Effect.promise(() => end(db, me.id, input.id));
         return { success: true };
     },
 });

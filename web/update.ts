@@ -1416,7 +1416,13 @@ export const update = (model: Model, message: Message): Result =>
         SubmittedPassword: () =>
             submit(model, "form:password", "changePassword", passwordPayload(model.fields)),
         ClickedDeletePasskey: ({ id }) => mutate(model, "passkeys:list", "deletePasskey", { id }),
-        ClickedSignOutAgent: ({ id }) => mutate(model, "agents:list", "signOutAgent", { id }),
+        ClickedSignOutAgent: ({ id }) =>
+            mutate(
+                { ...model, done: withoutKey(model.done, "agents:list") },
+                "agents:list",
+                "signOutAgent",
+                { id },
+            ),
         ClickedUnlink: ({ id }) => mutate(model, "methods:list", "unlinkAccount", { id }),
         LoadedAccounts: ({ accounts }) => ({
             model: { ...model, accounts, errors: withError(model, "methods:list", null) },
