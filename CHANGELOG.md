@@ -5,6 +5,55 @@ Write the next release as a new section at the top, headed with the version and 
 image, then publishes the release with that section as its notes. A version that is already released is skipped.
 wakebird.dev/changelog is made from this file.
 
+## 0.2.5 (2026-12-28)
+
+**Wakebird now lets you in, lets you invite your friends, and lets you take our name off the door.**
+
+### 🏠 Plain http is allowed in the house
+
+With a `BASE_URL` such as `http://192.168.1.50:8080`, Wakebird started, looked healthy, and then answered every
+sign-in with an error. It guarded your house so well that you could not get in either.
+
+Now you can sign in and use it on your own network without https. Two things still need https, because browsers and
+agents ask for it:
+
+- **Passkeys.** Wakebird does not offer them there, and Settings, Security says why.
+- **Signing in from an agent (MCP).** Give the agent an API key instead. MCP and the REST API work with one.
+
+Without https, passwords and API keys cross your network unencrypted. Do not run Wakebird that way on the internet.
+
+### 📋 Copy buttons that copy
+
+On a plain http address, the Copy buttons did nothing, very quietly. Now they copy, and say "Not copied" when the
+browser refuses.
+
+### 🔗 The invitation that lived in the log
+
+Without a mail server, inviting somebody meant digging their link out of the server's log. Now open the menu of a
+pending invitation in Settings, Team, and choose **Copy invite link**. If your browser refuses to copy, the link
+appears right there.
+
+The link works for 48 hours, and only for the address you invited. Send it only to that person: sign-up does not check
+who owns an email address.
+
+### 🎭 Wakebird can leave the stage
+
+Every status page ended with our name on it, whether you liked it or not. Set **Show Powered by Wakebird** to No in the
+page's editor, and the line and the "Built with Brickkit" button are gone. API and MCP can do it too, with
+`showPoweredBy`. Your existing pages stay as they are until you change them.
+
+If you hid "Powered by" in Uptime Kuma, the import now remembers.
+
+### 🧱 New bricks, same house
+
+Wakebird now runs on [Brick 0.21.0](https://github.com/get-brickkit/brick/releases/tag/v0.21.0).
+
+### Before you upgrade
+
+Nothing to prepare. The first start adds one column and one index to the database.
+
+- **If you move from http to https later,** change `BASE_URL` and restart. Everybody signs in again once.
+
 ## 0.2.4 (2026-12-27)
 
 **Wakebird now checks IDs at every door: at your imports, at your certificates, and at your status page. If you have a
