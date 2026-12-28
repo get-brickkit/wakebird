@@ -1294,7 +1294,9 @@ describeDatabase("alerts in a storm", () => {
         await s.x.app.events!.drain();
         const waits = (await s.alerts()).find((r: any) => r.status === "pending");
         const gave = (await s.alerts()).find((r: any) => r.status === "dead");
-        expect(waits.availableAt.getTime() - gave.availableAt.getTime()).toBeLessThan(61 * SECOND);
+        // One that was given up keeps the time when it would have come: the five minutes to a repeat, and one more.
+        const failedAt = gave.availableAt.getTime() - 6 * 60 * SECOND;
+        expect(waits.availableAt.getTime() - failedAt).toBeLessThan(61 * SECOND);
         await s.next();
         expect(s.services.hook!.calls).toBe(calls + 1);
     });
@@ -1716,26 +1718,27 @@ describeDatabase("alerts in a storm", () => {
     });
 
     it("tells a configuration that failed in part from an Apprise server that fails", async () => {
-        const send = async (config: Record<string, string>, status: number) => {
+        const failureOf = (config: Record<string, string>, status: number) => {
             const notifier = notifierLayer(
                 fakeNet({}, () => true),
                 async () => ({ status }),
             ).pipe(Layer.provide(Layer.succeed(Mailer, { send: () => Effect.void })));
             const target = { kind: "apprise" as const, config };
             const notice = downNotice({ id: "m", name: "a" }, "refused", NOW);
-            return (
-                await Effect.runPromise(
-                    Effect.flatMap(Effect.service(Notifier), (n) => n.send(target, notice)).pipe(
-                        Effect.flip,
-                        Effect.provide(notifier),
-                    ),
-                )
-            ).told;
+            return Effect.runPromise(
+                Effect.flatMap(Effect.service(Notifier), (n) => n.send(target, notice)).pipe(
+                    Effect.flip,
+                    Effect.provide(notifier),
+                ),
+            );
         };
+        const send = async (config: Record<string, string>, status: number) =>
+            (await failureOf(config, status)).told;
         const server = "https://apprise.test";
         expect(await send({ server, key: "k" }, 424)).toBe("some");
         expect(await send({ server, key: "k" }, 500)).toBeUndefined();
         expect(await send({ server, urls: "json://one.test" }, 424)).toBeUndefined();
+        expect((await failureOf({ server, urls: "json://one.test" }, 400)).rejected).toBe(true);
     });
 
     it("keeps an alert for the Apprise URL that hangs up while the other one works", async () => {
