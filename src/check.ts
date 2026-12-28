@@ -1,11 +1,12 @@
 import * as Brick from "@brickkit/core";
-import { and, desc, eq, isNull, lt, notLike, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, lt, lte, notLike, or, sql } from "drizzle-orm";
 import { Deferred, Effect } from "effect";
 import { isFraming } from "../web/shared/address";
 import { isLocated } from "../web/shared/locations";
 import type { Timing } from "../web/shared/timing";
 import type { uptimeEvents } from "./events";
 import {
+    AHEAD_MS,
     DAY_MS,
     PUSH_GRACE_SEC,
     errorMessage,
@@ -16,6 +17,7 @@ import {
     nextState,
     pushOverdue,
     reminderDue,
+    SAMPLE_ID,
     statusAccepted,
     storable,
     utcDay,
@@ -490,6 +492,7 @@ export function createChecks(deps: {
                         .where(
                             and(
                                 eq(checks.monitorId, m.id),
+                                lte(checks.checkedAt, now + AHEAD_MS),
                                 or(isNull(checks.error), notLike(checks.error, `%${AS_REPORTED}%`)),
                             ),
                         )
@@ -683,7 +686,7 @@ export function createChecks(deps: {
             const [last] = (yield* tx
                 .select({ id: checks.id, ok: checks.ok, quiet: checks.maintenance })
                 .from(checks)
-                .where(eq(checks.monitorId, m.id))
+                .where(and(eq(checks.monitorId, m.id), lte(checks.checkedAt, at + AHEAD_MS)))
                 .orderBy(desc(checks.checkedAt))
                 .limit(1)) as { id: string; ok: boolean; quiet: boolean }[];
             if (!call || !last || last.ok !== outcome.ok || last.quiet !== quiet) {
@@ -725,10 +728,56 @@ export function createChecks(deps: {
             return { outcome };
         }) as Effect.Effect<{ outcome: Outcome | null } | { changed: MonitorRow }, Error>;
 
+    /**
+     * After a clock that was ahead and was set back, a monitor has times that are still to come, and would wait for them.
+     * Without them it is due. A push monitor is not: its job gets a whole interval to call.
+     */
+    const forgetFuture = (now: number) =>
+        Effect.gen(function* () {
+            const limit = now + AHEAD_MS;
+            const { lastCheckedAt, lastAlertAt, undecidedAt, roundAt, roundDeadline } = monitors;
+            const isPush = sql`${monitors.type} = 'push'`;
+            const without = (column: any, instead: any = sql`null`) =>
+                sql`case when ${column} > ${limit}::bigint then ${instead} else ${column} end`;
+            // Between rounds the deadline is the time of the last one. During a round it may well be ahead.
+            const roundAhead = sql`coalesce(${roundAt}, ${roundDeadline}) > ${limit}::bigint`;
+            const found = (yield* q(() =>
+                db
+                    .update(monitors)
+                    .set({
+                        lastCheckedAt: without(
+                            lastCheckedAt,
+                            sql`case when ${isPush} then ${now}::bigint end`,
+                        ),
+                        lastAlertAt: without(lastAlertAt, sql`${now}::bigint`),
+                        undecidedAt: without(undecidedAt),
+                        roundAt: without(roundAt),
+                        roundDeadline: sql`case when ${roundAhead} then null else ${roundDeadline} end`,
+                    })
+                    .where(
+                        and(
+                            notLike(monitors.id, `${SAMPLE_ID}%`),
+                            or(
+                                gt(lastCheckedAt, limit),
+                                gt(lastAlertAt, limit),
+                                gt(undecidedAt, limit),
+                                roundAhead,
+                            ),
+                        ),
+                    )
+                    .returning({ id: monitors.id }),
+            )) as unknown[];
+            if (found.length > 0)
+                console.warn(
+                    `[uptime] The clock of this server was ahead. ${found.length === 1 ? "A monitor" : `${found.length} monitors`} had a last check in the future, and checks go on now.`,
+                );
+        });
+
     const checkDue = (now = Date.now()) =>
         Effect.gen(function* () {
             // Brick goes on with its schedules until the last delivery has ended.
             if (Deferred.isDoneUnsafe(stopping)) return 0;
+            yield* forgetFuture(now);
             const all = (yield* q(() =>
                 db.select().from(monitors).where(eq(monitors.paused, false)),
             )) as MonitorRow[];

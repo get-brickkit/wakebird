@@ -210,7 +210,8 @@ export function mountEndpoints(app: Brick.App, options: { staticDir?: string } =
             if (!found) return reply(404, { ok: false, error: "no such monitor" });
             if (found.paused) return reply(200, { ok: true, paused: true });
             const now = Date.now();
-            if (now - (pushedAt.get(token) ?? 0) < 1000)
+            // Not one from before the clock was set back.
+            if (Math.abs(now - (pushedAt.get(token) ?? 0)) < 1000)
                 return reply(429, { ok: false, error: "one push a second" });
             pushedAt.set(token, now);
             const down = url.searchParams.get("status") === "down";
@@ -257,7 +258,8 @@ export function mountEndpoints(app: Brick.App, options: { staticDir?: string } =
             if (!found) return reply(404, { ok: false, error: "no such monitor" });
             const now = Date.now();
             const seen = calls.get(token);
-            const window = seen && now - seen.from < 60_000 ? seen : { from: now, count: 0 };
+            const window =
+                seen && Math.abs(now - seen.from) < 60_000 ? seen : { from: now, count: 0 };
             calls.set(token, window);
             // Many groups can notify at once, so the limit is for a burst, not for a steady beat.
             if (++window.count > CALLS_PER_MINUTE)

@@ -17,7 +17,7 @@ import { member, user } from "../src/auth-schema";
 import { createOwner } from "../src/bootstrap";
 import * as tables from "../src/db-schema";
 import type { Outcome } from "../src/check";
-import { combine } from "../src/logic";
+import { combine, SAMPLE_ID } from "../src/logic";
 import { PROTOCOL } from "../src/protocol";
 import {
     channels,
@@ -36,11 +36,11 @@ import { writeProblems } from "./demo-problems";
 export const DEMO_EMAIL = "demo@acme.example";
 const MIGRATIONS = join(import.meta.dir, "../drizzle");
 /** Every row the script writes has an id that starts so. It deletes only those, and `--reset`. */
-const OWN = "demo-%";
+const OWN = `${SAMPLE_ID}%`;
 const DAY = 86_400_000;
 /**
- * Written as each monitor's last check, far enough ahead that none is ever checked by itself (`isHeld` in src/logic.ts):
- * the sample addresses do not exist.
+ * Written as each monitor's last check, far enough ahead that none is ever checked by itself: the sample addresses do
+ * not exist. Only an id of the sample data has this effect (`isHeld` in src/logic.ts).
  */
 const NEVER_DUE = 3650 * DAY;
 

@@ -1,0 +1,192 @@
+import { afterAll, describe, expect, it } from "bun:test";
+import { eq } from "drizzle-orm";
+import postgres from "postgres";
+import { checks, monitors, outbox } from "../src/schema";
+import { isStranded } from "../src/schedule-clock";
+import { describeDatabase, prepareDatabase } from "./db";
+import { open } from "./helpers";
+import { BUN, freePort, run, until, untilItAnswers, type Child } from "./locations-system";
+
+const DAY = 86_400_000;
+
+describe("a schedule after a clock that was ahead", () => {
+    const now = Date.parse("2027-01-10T03:16:59Z");
+    const schedule = { cron: "17 3 * * *", timeZone: "UTC", enabled: true, running: false };
+    const at = (nextRunAt: string, more = {}) =>
+        isStranded({ ...schedule, nextRunAt, ...more }, now);
+
+    it("is stranded when it waits for longer than its next time", () => {
+        expect(at("2027-01-12T03:17:00Z")).toBe(true);
+        expect(at("2027-01-10T03:18:20Z", { cron: "*/5 * * * * *" })).toBe(true);
+    });
+
+    it("is not when another server is ahead by seconds and has just run it", () => {
+        expect(at("2027-01-10T03:17:00Z")).toBe(false);
+        expect(at("2027-01-11T03:17:00Z")).toBe(false);
+        expect(at("2027-01-10T03:17:20Z", { cron: "*/5 * * * * *" })).toBe(false);
+    });
+
+    it("is not while it runs or when it is off", () => {
+        expect(at("2027-01-12T03:17:00Z", { running: true })).toBe(false);
+        expect(at("2027-01-12T03:17:00Z", { enabled: false })).toBe(false);
+    });
+});
+
+describeDatabase("monitors after a clock that was ahead", () => {
+    const start = async (fields: Record<string, unknown> = {}) => {
+        const x = await open({ dispatch: { timer: false } });
+        const a = await x.signUp();
+        const { id } = await x.addMonitor(a, fields);
+        const row = async () =>
+            (
+                await x.db.select().from(monitors).where(eq(monitors.id, id))
+            )[0] as typeof monitors.$inferSelect;
+        const set = (values: Partial<typeof monitors.$inferInsert>) =>
+            x.db.update(monitors).set(values).where(eq(monitors.id, id));
+        const count = async () =>
+            (await x.db.select().from(checks).where(eq(checks.monitorId, id))).length;
+        return { x, a, id, row, set, count };
+    };
+
+    it("are checked at once, and then on their usual rhythm", async () => {
+        const { x, row, set, count } = await start();
+        await set({ lastCheckedAt: Date.now() + 2 * DAY });
+        const before = Date.now();
+        expect(await x.checkDue()).toBe(1);
+        expect(await count()).toBe(1);
+        expect((await row()).lastCheckedAt).toBeWithin(before, Date.now() + 1);
+        expect(await x.checkDue()).toBe(0);
+        expect(await x.checkDue(Date.now() + 61_000)).toBe(1);
+    });
+
+    it("wait as ever when another server is ahead by seconds", async () => {
+        const { x, row, set } = await start();
+        const lastCheckedAt = Date.now() + 20_000;
+        await set({ lastCheckedAt });
+        expect(await x.checkDue()).toBe(0);
+        expect((await row()).lastCheckedAt).toBe(lastCheckedAt);
+    });
+
+    it("are not down for a push that could not come yet", async () => {
+        const { x, row, set, count } = await start({ type: "push", url: "" });
+        await set({ lastCheckedAt: Date.now() + 2 * DAY, createdAt: Date.now() - 9 * DAY });
+        expect(await x.checkDue()).toBe(0);
+        expect([await count(), (await row()).state]).toEqual([0, "pending"]);
+        // Its silence counts from now.
+        expect(await x.checkDue(Date.now() + 75_000)).toBe(1);
+    });
+
+    it("take a push again", async () => {
+        const { x, row, set, count } = await start({ type: "push", url: "" });
+        await set({ lastCheckedAt: Date.now() + 2 * DAY });
+        await x.checkDue();
+        await Bun.sleep(5);
+        const pushed = await x.send(`/api/push/${(await row()).pushToken}`, "GET");
+        expect(pushed.status).toBe(200);
+        expect([await count(), (await row()).state]).toEqual([1, "up"]);
+    });
+
+    it("are asked from their locations again, whether a round was open or not", async () => {
+        const ahead = Date.now() + 2 * DAY;
+        for (const times of [
+            { roundAt: ahead, roundDeadline: ahead + 20_000 },
+            { roundAt: null, roundDeadline: ahead },
+            { roundAt: null, undecidedAt: ahead, undecidedMs: 1 },
+            { roundAt: null, lastCheckedAt: ahead },
+        ]) {
+            const { x, a, id, row, set, count } = await start();
+            const place = await a.call("/api/uptime/add-location", { name: "Paris" });
+            await a.raw(
+                `/api/uptime/monitor/${id}`,
+                { data: { locationIds: ["server", place.id] } },
+                "PATCH",
+            );
+            await set({ lastCheckedAt: 1, ...times });
+            expect(await x.checkDue()).toBe(1);
+            expect(await count()).toBe(1);
+            expect(await row()).toMatchObject({ roundAt: null, state: "up" });
+        }
+    });
+
+    it("repeat the alert of an outage again", async () => {
+        const { x, row, set, id } = await start({ retries: 0, resendMinutes: 10 });
+        x.world.down.add?.("https://site.test/");
+        const at = Date.now();
+        await set({
+            state: "down",
+            failures: 3,
+            failingSince: at - DAY,
+            lastAlertAt: at + 2 * DAY,
+            lastCheckedAt: at + 2 * DAY,
+        });
+        await x.checkDue();
+        expect((await row()).lastAlertAt).toBeLessThan(at + 60_000);
+        await x.db.delete(outbox);
+        await x.checkDue(at + 11 * 60_000);
+        const events = ((await x.rows(outbox)) as { name: string; payload: any }[]).filter(
+            (e) => e.payload.monitorId === id,
+        );
+        expect(new Set(events.map((e) => e.name))).toEqual(new Set(["uptime.monitorReminder"]));
+    });
+
+    it("of the sample data stay as they are", async () => {
+        const { x, a, id, count } = await start();
+        const lastCheckedAt = Date.now() + 3650 * DAY;
+        await x.db
+            .update(monitors)
+            .set({ id: "demo-m1", lastCheckedAt })
+            .where(eq(monitors.id, id));
+        expect(await x.checkDue()).toBe(0);
+        await a.call("/api/uptime/check", { id: "demo-m1" });
+        const [sample] = await x.db.select().from(monitors);
+        expect(sample.lastCheckedAt).toBe(lastCheckedAt);
+        expect(await count()).toBe(0);
+        expect(await x.rows(checks)).toHaveLength(1);
+    });
+});
+
+describeDatabase("a server whose clock was ahead", () => {
+    const children: Child[] = [];
+    afterAll(async () => {
+        for (const child of children) child.process.kill("SIGKILL");
+        await Promise.all(children.map((child) => child.process.exited));
+    });
+
+    it("runs its schedules again, the sweep of due checks too", async () => {
+        const database = await prepareDatabase();
+        const sql = postgres(database, { max: 1 });
+        const port = freePort();
+        const server = run(
+            children,
+            [...BUN, "node_modules/@brickkit/cli/dist/bin.js", "start", "src/app.ts"],
+            {
+                DATABASE_URL: database,
+                PORT: String(port),
+                BASE_URL: `http://127.0.0.1:${port}`,
+                AUTH_SECRET: "x".repeat(40),
+                UPTIME_EDITION: "self-hosted",
+            },
+        );
+        try {
+            await untilItAnswers(server, `http://127.0.0.1:${port}`, 60_000);
+            const next = async () =>
+                (await sql`select name, next_at from brick_schedules order by name`) as unknown as {
+                    name: string;
+                    next_at: Date;
+                }[];
+            await until("the schedules have their times", 20_000, async () =>
+                (await next()).some((s) => s.name === "check-due"),
+            );
+            await sql`update brick_schedules set next_at = now() + interval '2 days'
+                where run_id is null`;
+            await until("every schedule has a time that it can have", 60_000, async () =>
+                (await next()).every((s) => s.next_at.getTime() < Date.now() + DAY + 60_000),
+            );
+            await until("the server says so", 5000, async () =>
+                server.log().includes("waited for a time in the future"),
+            );
+        } finally {
+            await sql.end();
+        }
+    }, 120_000);
+});

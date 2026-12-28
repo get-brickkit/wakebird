@@ -12,6 +12,7 @@ import { mountEndpoints, staticDirFromEnv } from "./endpoints";
 import { endLeftClaims } from "./left-claims";
 import { migrate } from "./migrate";
 import { ignoredDatabase } from "./pg";
+import { scheduleClock } from "./schedule-clock";
 import { runWorker } from "./worker";
 import { Auth, Db, Settings } from "./services/uptime/context";
 import { cache, databaseUrl, tls, uptime } from "./services/uptime/uptime.service";
@@ -102,11 +103,16 @@ const lastResort = Brick.background(
     ),
 );
 
-const app = Brick.App({
+const stranded = scheduleClock(() => app.events!.schedules!);
+
+const app: Brick.App = Brick.App({
     services: [uptime],
     storage: cache,
     clientIp,
-    layer: Layer.provideMerge(Layer.mergeAll(firstUser, noPages, plainHttp, lastResort), live),
+    layer: Layer.provideMerge(
+        Layer.mergeAll(firstUser, noPages, plainHttp, lastResort, stranded),
+        live,
+    ),
     config: { databaseUrl },
     events: { dispatch: { intervalMs: 500 } },
     requestLogging: false,

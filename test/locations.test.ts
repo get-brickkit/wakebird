@@ -24,8 +24,8 @@ import {
     locationChecks,
     locations,
     monitors,
+    outbox,
 } from "../src/schema";
-import { outbox } from "../src/services/uptime/tables/outbox.table";
 import { isRefusedAddress } from "../src/ssrf";
 import { countVotes, decide, type Votes } from "../src/votes";
 import postgres from "postgres";
