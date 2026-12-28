@@ -33,9 +33,12 @@ import {
     monitorAlerts,
     monitors,
     notificationLog,
+    schedules,
     statusSubscribers,
 } from "./schema";
+import { makeClockJump } from "./clock-jump";
 import { isDatabaseGone } from "./outage";
+import { hearPushesAgain, hearsPushesFrom } from "./silence";
 import { CONFIRM_TTL_MS } from "./subscribers";
 import { reasonOf, type Alert, type Verdict } from "./alertmanager";
 import {
@@ -325,7 +328,13 @@ const isCheckDue = (m: MonitorRow, now: number): boolean => {
         case "page":
             return isDue(m, now);
         case "heartbeat":
-            return pushOverdue(m, now);
+            return pushOverdue(
+                {
+                    ...m,
+                    lastCheckedAt: Math.max(m.lastCheckedAt ?? m.createdAt, hearsPushesFrom()),
+                },
+                now,
+            );
         // Nothing is asked of Alertmanager: what it last said is written down on the usual rhythm. Until it
         // first calls there is nothing to write, and the monitor waits as a new one does.
         case "alerts":
@@ -337,6 +346,9 @@ const isCheckDue = (m: MonitorRow, now: number): boolean => {
 
 /** "Cannot read the status page" is what Wakebird says of a page. The same words from a job or an alert are quoted. */
 const inTheirWords = (reason: string): string => (isUnreadable(reason) ? `"${reason}"` : reason);
+
+/** A restart takes seconds, and the sweep comes every 5. */
+const AWAY_MS = 30_000;
 
 const AS_REPORTED = ", as last reported. ";
 /** How long an outage is taken to go on after the page that reported it can no longer be read. */
@@ -730,12 +742,14 @@ export function createChecks(deps: {
             return { outcome };
         }) as Effect.Effect<{ outcome: Outcome | null } | { changed: MonitorRow }, Error>;
 
+    const jump = makeClockJump();
     /**
      * After a clock that was ahead and was set back, a monitor has times that are still to come, and would wait for them.
      * So it is made due. A push monitor is not: its job gets a whole interval to call.
      */
     const forgetFuture = (now: number) =>
         Effect.gen(function* () {
+            if (!jump.isRecent()) return;
             const limit = now + AHEAD_MS;
             const { lastCheckedAt, lastAlertAt, undecidedAt, roundAt, roundDeadline } = monitors;
             // One interval ago, so it is due, and what the last check of a status page said still counts.
@@ -768,6 +782,7 @@ export function createChecks(deps: {
                     .returning({ id: monitors.id }),
             )) as unknown[];
             if (found.length === 0) return;
+            jump.settled();
             // An alert that is held back would put its monitor into the future again.
             yield* q(() =>
                 db
@@ -780,11 +795,26 @@ export function createChecks(deps: {
             );
         });
 
+    /** Once after the start: whether no server was there for a while. Then nobody heard the jobs that pushed. */
+    let looked = false;
+    const lookBack = Effect.gen(function* () {
+        if (looked) return;
+        const [last] = (yield* q(() =>
+            db
+                .select({ at: schedules.lastSuccessAt })
+                .from(schedules)
+                .where(eq(schedules.name, "check-due")),
+        )) as { at: Date | null }[];
+        looked = true;
+        if (last?.at && Date.now() - last.at.getTime() > AWAY_MS) hearPushesAgain();
+    });
+
     const checkDue = (now = Date.now()) =>
         Effect.gen(function* () {
             // Brick goes on with its schedules until the last delivery has ended.
             if (Deferred.isDoneUnsafe(stopping)) return 0;
             yield* forgetFuture(now);
+            yield* lookBack;
             const all = (yield* q(() =>
                 db.select().from(monitors).where(eq(monitors.paused, false)),
             )) as MonitorRow[];

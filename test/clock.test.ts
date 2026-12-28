@@ -1,8 +1,9 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
 import postgres from "postgres";
-import { checks, monitorAlerts, monitors, outbox } from "../src/schema";
+import { checks, monitorAlerts, monitors, outbox, schedules } from "../src/schema";
 import { isStranded } from "../src/schedule-clock";
+import { hearAgain, hearPushesAgain } from "../src/silence";
 import { describeDatabase, prepareDatabase } from "./db";
 import { open } from "./helpers";
 import { BUN, freePort, run, until, untilItAnswers, type Child } from "./locations-system";
@@ -65,6 +66,60 @@ describeDatabase("monitors after a clock that was ahead", () => {
         await set({ lastCheckedAt });
         expect(await x.checkDue()).toBe(0);
         expect((await row()).lastCheckedAt).toBe(lastCheckedAt);
+    });
+
+    it("are left alone when another server is ahead by more, except once after the start", async () => {
+        const { x, set, count } = await start();
+        const byOther = () => set({ lastCheckedAt: Date.now() + 90_000 });
+        await byOther();
+        expect(await x.checkDue()).toBe(1);
+        for (let i = 0; i < 5; i++) {
+            await byOther();
+            expect(await x.checkDue()).toBe(0);
+        }
+        expect(await count()).toBe(1);
+    });
+
+    it("are not down for a push that nobody could take while the database was away", async () => {
+        const { x, row, set } = await start({ type: "push", url: "", retries: 0 });
+        const old = { lastCheckedAt: Date.now() - 600_000, state: "up" as const };
+        await set(old);
+        try {
+            hearAgain();
+            expect(await x.checkDue()).toBe(0);
+            expect((await row()).state).toBe("up");
+            // Its silence counts from then.
+            expect(await x.checkDue(Date.now() + 75_000)).toBe(1);
+            expect((await row()).state).toBe("down");
+        } finally {
+            hearPushesAgain(0);
+        }
+    });
+
+    it("are not down for a push that nobody could take while no server ran", async () => {
+        for (const [awayMs, isDue] of [
+            [600_000, 0],
+            [5_000, 1],
+        ] as const) {
+            const { x, set } = await start({ type: "push", url: "", retries: 0 });
+            await set({ lastCheckedAt: Date.now() - 1_200_000 });
+            const at = new Date(Date.now() - awayMs);
+            await x.db.insert(schedules).values({
+                name: "check-due",
+                spec: "",
+                slot: at,
+                nextAt: at,
+                attempts: 0,
+                trigger: "schedule",
+                runs: [],
+                lastSuccessAt: at,
+            });
+            try {
+                expect([awayMs, await x.checkDue()]).toEqual([awayMs, isDue]);
+            } finally {
+                hearPushesAgain(0);
+            }
+        }
     });
 
     it("are not down for a push that could not come yet", async () => {

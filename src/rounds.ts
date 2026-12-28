@@ -28,6 +28,7 @@ import { DAY_MS, isDue, isHeld, retryWait, shorten, storable } from "./logic";
 import { PROTOCOL, Result, SyncRequest, type Job, type SyncResponse } from "./protocol";
 import { organization } from "./auth-schema";
 import { channels, checks, locationChecks, locations, monitors } from "./schema";
+import { hearsLocationsFrom } from "./silence";
 import { hashToken } from "./tokens";
 import { countVotes, decide } from "./votes";
 
@@ -37,8 +38,6 @@ const GRACE_MS = 10_000;
 const CHECK_NOW_WAIT_MS = 8_000;
 const POLL_MS = 2_000;
 export const OFFLINE_AFTER_MS = (Number(process.env.WAKEBIRD_OFFLINE_AFTER_SEC) || 60) * 1000;
-// A server that was away heard nobody: silence counts from when it started.
-const bootedAt = Date.now();
 
 export const serverRowId = (orgId: string) => `server:${orgId}`;
 
@@ -48,7 +47,8 @@ export function statusOfLocation(
 ): LocationStatus {
     if (l.protocol !== null && l.protocol !== PROTOCOL) return "upgrade";
     if (l.lastSeenAt === null) return "waiting";
-    return l.offlineSince !== null || now - Math.max(l.lastSeenAt, bootedAt) > OFFLINE_AFTER_MS
+    return l.offlineSince !== null ||
+        now - Math.max(l.lastSeenAt, hearsLocationsFrom()) > OFFLINE_AFTER_MS
         ? "offline"
         : "online";
 }
@@ -292,7 +292,7 @@ export function createRounds<J, E, R>(deps: {
                         m.votes,
                         new Set(answers.keys()),
                         roundAt,
-                        bootedAt,
+                        hearsLocationsFrom(),
                     );
                     // An answer ends it, silence does not.
                     const broken = Object.fromEntries(
@@ -310,7 +310,7 @@ export function createRounds<J, E, R>(deps: {
                         }),
                         silent.map(nameOf),
                         roundAt,
-                        bootedAt,
+                        hearsLocationsFrom(),
                     );
                     await tx
                         .update(monitors)
@@ -583,7 +583,7 @@ export function createRounds<J, E, R>(deps: {
     /** One event per outage, saved in the same transaction as the mark that keeps it to one. */
     const detectOffline = (now: number) =>
         Effect.gen(function* () {
-            if (now - bootedAt < OFFLINE_AFTER_MS) return;
+            if (now - hearsLocationsFrom() < OFFLINE_AFTER_MS) return;
             const silent = and(
                 isNull(locations.offlineSince),
                 lt(locations.lastSeenAt, now - OFFLINE_AFTER_MS),

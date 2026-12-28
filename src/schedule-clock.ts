@@ -1,5 +1,6 @@
 import * as Brick from "@brickkit/core";
 import { Cron, Effect } from "effect";
+import { makeClockJump } from "./clock-jump";
 import { AHEAD_MS } from "./logic";
 
 const LOOK_MS = 15_000;
@@ -26,20 +27,22 @@ export const isStranded = (
  * Brick stores when each schedule runs next, the sweep of due checks too. After the clock was set back it would wait for
  * that time. A run by hand makes Brick work the next one out again. Without `every`, which counts from the old clock.
  */
-export const scheduleClock = (schedules: () => Brick.ScheduleControl) =>
+export const scheduleClock = (schedules: () => Brick.ScheduleControl, jump = makeClockJump()) =>
     Brick.background(
         "schedule-clock",
         Effect.gen(function* () {
             yield* Effect.sleep(LOOK_MS);
+            if (!jump.isRecent()) return;
             yield* Effect.tryPromise(async () => {
                 const stranded = (await schedules().list()).filter((s) =>
                     isStranded(s, Date.now()),
                 );
                 for (const { name } of stranded) await schedules().trigger(name);
-                if (stranded.length > 0)
-                    console.warn(
-                        `[uptime] The clock of this server was ahead. These waited for a time in the future and run now: ${stranded.map((s) => s.name).join(", ")}.`,
-                    );
+                if (stranded.length === 0) return;
+                jump.settled();
+                console.warn(
+                    `[uptime] The clock of this server was ahead. These waited for a time in the future and run now: ${stranded.map((s) => s.name).join(", ")}.`,
+                );
             }).pipe(Effect.ignore);
         }).pipe(Effect.forever),
     );
