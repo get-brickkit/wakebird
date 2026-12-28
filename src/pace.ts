@@ -271,6 +271,8 @@ export const makePace = (clock: () => number = Date.now) => {
             tried.add(alert);
             return first;
         },
+        /** Whether anything got through since the server started. */
+        works: (id: string) => of(id).works,
         forget: (id: string, alerts: readonly string[]) => {
             for (const alert of alerts) of(id).tried.delete(alert);
         },

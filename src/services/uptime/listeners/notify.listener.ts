@@ -216,7 +216,9 @@ export const afterFailure = (
         return { counts: anew, dead, ...set };
     }
     const since = Math.min(now, failing?.since ?? now);
-    const times = failing && (anew || failing.times > 1) ? failing.times + 1 : 1;
+    // After a restart every try is the first one, whether others got through or not.
+    const alone = goesOn || (anew && pace.works(channelId));
+    const times = failing && (alone || failing.times > 1) ? failing.times + 1 : 1;
     const wait = Math.min(MOST_WAIT_MS, backoff(times));
     return {
         counts: failing === undefined,

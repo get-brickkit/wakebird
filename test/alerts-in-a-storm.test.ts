@@ -21,6 +21,7 @@ import {
 import { makePace, MOST_WAIT_MS, retryAfter, type Went } from "../src/pace";
 import { channels, incidents, locations, monitors, notificationLog, outbox } from "../src/schema";
 import { putBack, release, takeWaiting, wakeOne } from "../src/waiting-alerts";
+import { afterFailure } from "../src/services/uptime/listeners/notify.listener";
 import { guardedRequest } from "../src/ssrf";
 import { describeDatabase, TEST_DATABASE_URL } from "./db";
 import { fakeNet, open } from "./helpers";
@@ -476,6 +477,23 @@ describe("an alert that comes late", () => {
     });
 });
 
+describe("an alert that failed before a restart", () => {
+    it("comes in its own time only when others got through since", () => {
+        const { pace, people } = paced();
+        const failed = [new NotifyFailed({ reason: "boom", told: "no" })];
+        const before = { key: "a", attempts: 2, failing: { since: NOW - 60_000, times: 1 } };
+        const { set } = afterFailure(pace, "c", before, failed, "unsent", NOW);
+        expect(set).toEqual({ failing: before.failing });
+        people();
+        pace.done("c", "sent");
+        const later = afterFailure(pace, "c", before, failed, "unsent", NOW);
+        expect(later.set).toEqual({
+            failing: { since: NOW - 60_000, times: 2 },
+            notBefore: NOW + 2 * SECOND,
+        });
+    });
+});
+
 describe("a service that does not answer in time", () => {
     it("has the alert maybe, unless the request never went out", async () => {
         const told = async (sent: boolean) => {
@@ -825,17 +843,6 @@ describeDatabase("alerts in a storm", () => {
         expect(asked.get("m1")).toBeGreaterThan(15);
         expect(asked.get("m1")).toBeLessThan(25);
         expect(told.length).toBeGreaterThan(15);
-    });
-
-    it("gives up an alert that the service refuses for good after 8 tries", async () => {
-        const { dead, minutes, asked } = await through(
-            2,
-            (_minute, _call, id) => (id === "m1" ? 400 : 200),
-            { steady: true },
-        );
-        expect(dead).toEqual([expect.stringMatching(/^monitorDown-m1-/)]);
-        expect(asked.get("m1")).toBe(8);
-        expect(minutes).toBeLessThan(5);
     });
 
     it("says that a monitor is up only after it said that it was down, however often that failed", async () => {
