@@ -8,7 +8,81 @@ wakebird.dev/changelog is made from this file, without the unreleased text.
 
 ## Unreleased
 
-**Wakebird learned when to stop knocking, and when to walk in with everybody at once.**
+**Wakebird learned to keep a secret and when to stop knocking, links now land where they point, and the dashboard has
+stopped posing for other people's frames.**
+
+### 🕵️ See who has your keys, and take them back
+
+You let an agent use your account once, for five minutes, in spring. It is still here. Until now the app did not say
+so, and the way to end it was a statement in the database.
+
+Now Settings, Security has a list of your **Signed-in agents**: the name of each, whether it may read or also write,
+and since when. **Sign out** shows it the door:
+
+- **At once.** Its next request is refused, and so is a sign-in it had just started. To come back, it has to ask you.
+- **Only yours.** You see and end the agents you signed in, not those of your team, and an owner sees no more than you.
+- **API keys stay.** An agent that uses a key is not in the list. Revoke the key under Settings, API keys.
+
+An agent picks its own name, so a name proves nothing. If you do not know an agent in the list, sign it out.
+
+### 🦘 "Skip to content" skipped the whole page
+
+On a status page with its own domain, "Skip to content" is the first thing a keyboard or a screen reader meets. It
+skipped so well that the status page was gone, and our front page stood there instead.
+
+Now it goes to the content and stays on your page. Back and forward stay there too, and the page does not load again.
+
+### 📌 A link to a section opens that section
+
+Links such as "Themes" in the docs opened the right page, at the very top, and wished you luck. Now each section of the
+docs and the guides has an address of its own, and a link opens it there.
+
+### 🛡️ A guest list for the rest of the house
+
+Your public status pages already tell the browser what it may load. Now the dashboard, sign-in, the docs and the editor's
+preview do too, with a `Content-Security-Policy` header. It is an extra layer of protection: scripts come from your own
+server only, and no other site can show your dashboard in a frame.
+
+- **A script that your proxy adds to these pages no longer runs**, such as an analytics snippet.
+- **The editor's preview shows a logo from any https address,** also one that visitors will not see because it redirects
+  to another host. Look at the public page after you change it.
+
+### 🤫 Maintenance that is nobody's business
+
+Every maintenance window went up on your status page with its title and times, so "Replace the stolen firewall" was
+news for everybody. The other choice was no window, and an alert at 3 in the morning.
+
+Now a window has the setting **Show on status pages**. Set it to No, and the window is private: your monitors stay
+quiet, your team sees the window everywhere, marked as private, and visitors see no title, no times and no word of
+maintenance. That goes for the page, your own domain, the feed, badges and mails to subscribers. Your existing windows
+stay public. You can switch a window in its menu in Maintenance, and the API knows it as `showOnStatusPages`.
+
+- **What visitors see of a monitor in a private window:** what the last check saw. If it answers, it is "Operational".
+  If it fails, it is "Unknown", which gives no reason and does not count as down. An outage that was already on the page
+  when the window began stays there until a check succeeds. If the monitor fails again in the same window, that outage
+  is back, with the time when it first began.
+- **It is one setting for the window,** not one for each status page.
+- **The API and MCP answers for your team have private windows too,** with `showOnStatusPages` false. If you show those
+  answers to others, leave these windows out.
+
+### 🤷 "No data" is now "Unknown"
+
+When a provider's status page could not be read, your page said "No data". It now says "Unknown", the same word as
+above, and the page's headline says that the state of some systems is not known.
+
+### ⏱️ The minutes after maintenance
+
+After a maintenance window, public or private, your status page went back to what it knew before the window, until the
+next check. So a monitor that failed was "Operational", and an outage that was over was back, for up to a day with a
+daily check. Now the last check in the window decides until the next one: "Operational" if it succeeded, "Unknown" if it
+failed, or still the outage if your page had one before the window. Badges and the feed follow.
+
+### 🧳 Secret windows come along when you move in
+
+A maintenance window from Uptime Kuma or Checkmate that was not public stayed behind, and your monitors alerted during
+the work. Now it comes along with Show on status pages off, and the preview names it. A window that no page showed
+is private too, even if its monitors are on no page yet. If Uptime Kuma showed a window on some of the pages with its
+monitors but not on all, it is on none of them here, until you switch it on.
 
 ### 🚪 Knock, knock. Knock, knock. Knock, knock.
 
@@ -17,7 +91,7 @@ And again. Up to 66 times in an hour, and you closed 66 tickets.
 
 Now an alert that the service was sent already comes back after 1 second, then 2, 4 and so on, up to 5 minutes apart:
 about 20 times in an hour. That goes for every answer that is an error, such as HTTP 403 or 500, and for a service that
-closes the connection without an answer.
+closes the connection without an answer. After "too many messages" (HTTP 429), Wakebird waits as before.
 
 - **When the service works again, an alert can come up to 5 minutes after that.** Before, it was one minute.
 - An alert that the service has not been sent yet still asks within a minute, and when it gets through, the others follow.
@@ -41,7 +115,16 @@ one alert, and about 8 when 100 monitors go down at once. "Up" can come that muc
 
 ### Before you upgrade
 
-Nothing to prepare.
+The first start adds one column to the database, and that does not rewrite the table.
+
+- **Do you show the dashboard in a frame,** such as in Home Assistant or on a start page? That stops working. Link to it,
+  or embed a status page: those still work in a frame on any site.
+- **Do you embed a status page at its own domain,** and does your proxy send Wakebird's own host name instead of that
+  domain? Then embed `/status/<slug>`, or let the proxy pass the original `Host` header.
+- **If you go back to 0.2.5 later, your private windows become public.** 0.2.5 does not know the setting: it shows
+  visitors the title and times of each private window that is running or still to come, on every status page with one
+  of its monitors. Before you go back, switch these windows off or delete them, and pause their monitors if you do not
+  want alerts. The setting is kept, so the windows are private again when you return to this version.
 
 ## 0.2.5 (2026-12-28)
 

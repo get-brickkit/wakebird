@@ -292,7 +292,10 @@ const previewView = (h: H, model: Model, p: ImportPreview): Html => {
             list(
                 h,
                 "Maintenance",
-                p.windows.map((x) => `${x.title} (${x.kind})`),
+                p.windows.map(
+                    (x) =>
+                        `${x.title} (${x.kind}${x.showOnStatusPages ? "" : ", not on status pages"})`,
+                ),
             ),
             isAdmin(model)
                 ? h.empty

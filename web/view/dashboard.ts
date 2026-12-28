@@ -1379,7 +1379,7 @@ const detailBody = (h: H, model: Model, m: MonitorView): readonly Html[] => {
             ? h.p(
                   [h.Class("banner info")],
                   [
-                      "In a maintenance window: failures are recorded but raise no incident or alert.",
+                      `In a maintenance window: failures are recorded but raise no incident or alert.${m.privateMaintenance ? " The window is private: status pages do not show it." : ""}`,
                   ],
               )
             : h.empty,

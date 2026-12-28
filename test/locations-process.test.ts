@@ -5,22 +5,37 @@ import { LIMIT, PRIVATE, startLocations, until } from "./locations-system";
 
 describeDatabase("the server and two workers, as processes", () => {
     let s: Awaited<ReturnType<typeof startLocations>>;
+    let mumbaiReachesTheSite = false;
     beforeAll(async () => {
         s = await startLocations({ mumbai: {}, rule: "any" });
     }, LIMIT);
     afterAll(() => s?.stop());
 
+    /**
+     * What a test needs, whichever tests ran before it: the site up, both lines whole, the rule, and a Mumbai worker
+     * with or without access to the site's private address.
+     */
+    const given = async (rule: "any" | "most", reaches: boolean) => {
+        s.web.status = 200;
+        s.nets.fra.mend();
+        s.nets.bom.mend();
+        await s.set({ locationRule: rule });
+        if (reaches === mumbaiReachesTheSite) return;
+        s.workers.bom.process.kill("SIGKILL");
+        s.workers.bom = s.worker("bom", reaches ? PRIVATE : {});
+        mumbaiReachesTheSite = reaches;
+    };
+
     it(
         "checks from all three, each under its own guard for private addresses",
         async () => {
+            await given("any", false);
             const first = await s.verdict(false);
             expect(first.error).toBe(
                 "Down from Mumbai, up from This server and Frankfurt: that address is private or reserved, so it cannot be monitored",
             );
             await s.set({ locationRule: "most" });
             await s.verdict(true);
-            s.children.find((c) => c.log().includes(s.nets.bom.url))!.process.kill("SIGKILL");
-            s.worker("bom", PRIVATE);
         },
         LIMIT,
     );
@@ -28,6 +43,7 @@ describeDatabase("the server and two workers, as processes", () => {
     it(
         "is down when the site is, from everywhere",
         async () => {
+            await given("most", true);
             s.web.status = 500;
             // The new Mumbai worker may need a moment, and until then another reason is recorded.
             const row = await until("the same reason everywhere", 150_000, async () => {
@@ -47,6 +63,9 @@ describeDatabase("the server and two workers, as processes", () => {
     it(
         "does not go down when only the server can be heard: its own line may be the one that is cut",
         async () => {
+            await given("most", true);
+            // Alone, this test starts with a monitor that was never up.
+            if ((await s.view()).state !== "up") await s.verdict(true);
             const before = await s.recorded();
             s.nets.fra.cut();
             s.nets.bom.cut();
@@ -66,10 +85,10 @@ describeDatabase("the server and two workers, as processes", () => {
         LIMIT * 2,
     );
 
+    // The last one: it takes Mumbai away.
     it(
         "refuses the token of a removed location at once, and says so in the worker's log",
         async () => {
-            const mumbai = s.children.findLast((c) => c.log().includes(s.nets.bom.url))!;
             expect(
                 (await s.call("/api/uptime/remove-location", { id: s.places.bom.id })).status,
             ).toBe(200);
@@ -83,9 +102,9 @@ describeDatabase("the server and two workers, as processes", () => {
             });
             expect(refused.status).toBe(401);
             await until("the worker to say so", 30_000, async () =>
-                mumbai.log().includes("was the location removed?"),
+                s.workers.bom.log().includes("was the location removed?"),
             );
-            expect(mumbai.log()).not.toContain(s.places.bom.token);
+            expect(s.workers.bom.log()).not.toContain(s.places.bom.token);
         },
         LIMIT,
     );

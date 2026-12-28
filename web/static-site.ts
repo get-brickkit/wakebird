@@ -2,6 +2,9 @@ import { AppRoute, urlToRoute } from "./route";
 import type { Instance } from "./schemas";
 import type { Url } from "foldkit/url";
 
+/** The parts of the UI library add their styles in a way that needs no nonce when a page says that it has none. */
+export const NO_NONCE = `<meta property="csp-nonce" nonce="" />`;
+
 /**
  * wakebird.dev is this app as plain files, with no Wakebird server behind it. site/pages.ts puts this mark in
  * each of its HTML files. A server that people run never sends it, and there nothing here applies.
@@ -49,3 +52,6 @@ export const staticRoute = (url: Url): AppRoute => {
     const route = urlToRoute(url);
     return PUBLIC.has(route._tag) ? route : AppRoute.NoServer();
 };
+
+/** Counts the visits of wakebird.dev, and only there. It answers to the host it came from. */
+export const ANALYTICS = "https://unami.rega.run/script.js";

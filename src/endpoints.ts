@@ -9,10 +9,11 @@ import { errorResponse } from "./api";
 import { agentsSignIn, NO_AGENT_SIGN_IN } from "./auth";
 import { badgeContent, badgeSvg, type BadgeKind } from "./badges";
 import { cut, DAY_MS, storable } from "./logic";
-import { pagePolicy, type PageImages } from "./page-policy";
+import { appPolicy, pagePolicy, type AppDocument, type PageImages } from "./page-policy";
 import { pageLink, rssFeed } from "./pages";
 import { SYNC_PATH } from "./protocol";
 import { firstPaint } from "../web/shared/designs";
+import { PAGE_POLICY_MARK } from "../web/nonce";
 import { createApiRoutes } from "./routes";
 import { readConfirmToken, readUnsubscribeToken, subscriptionPage } from "./subscribers";
 import { Auth, Checks, Db, Queries, Reads, Settings } from "./services/uptime/context";
@@ -28,8 +29,8 @@ interface PageHead extends PageImages {
     theme: string;
 }
 
-/** `"unknown"`: the address of a status page, but there is no such page. Null: another page of the app. */
-type PageAt = PageHead | "unknown" | null;
+/** `"unknown"`: the address of a status page, but there is no such page. */
+type PageAt = PageHead | "unknown" | AppDocument;
 
 function staticHandler(dir: string, pageAt: (request: Request) => Promise<PageAt>) {
     const root = normalize(join(dir, sep));
@@ -38,33 +39,33 @@ function staticHandler(dir: string, pageAt: (request: Request) => Promise<PageAt
         if (path.startsWith("/api/")) return new Response("Not found", { status: 404 });
         const wanted = normalize(join(root, path));
         const file = Bun.file(wanted);
-        if (wanted.startsWith(root) && path !== "/" && (await file.exists()))
+        const document = join(root, "index.html");
+        if (wanted.startsWith(root) && path !== "/" && wanted !== document && (await file.exists()))
             return new Response(file, {
                 headers: path.startsWith("/assets/")
                     ? { "cache-control": "public, max-age=31536000, immutable" }
                     : {},
             });
         const found = await pageAt(request);
-        if (found) {
-            const page = found === "unknown" ? null : found;
-            const nonce = randomBytes(16).toString("base64");
-            const head = [
-                `<meta property="csp-nonce" nonce="${nonce}" />`,
-                page ? `<style nonce="${nonce}">${firstPaint(page)}</style>` : "",
-                page?.noindex ? '<meta name="robots" content="noindex" />' : "",
-            ].join("");
-            const html = await Bun.file(join(root, "index.html")).text();
-            return new Response(html.replace("</head>", `${head}</head>`), {
-                headers: {
-                    "content-type": "text/html; charset=utf-8",
-                    "cache-control": "no-cache",
-                    "content-security-policy": pagePolicy(nonce, page),
-                    ...(page?.noindex ? { "x-robots-tag": "noindex" } : {}),
-                },
-            });
-        }
-        return new Response(Bun.file(join(root, "index.html")), {
-            headers: { "cache-control": "no-cache" },
+        const nonce = randomBytes(16).toString("base64");
+        const isApp = found === "app" || found === "preview" || found === "hidden domain";
+        const page = isApp || found === "unknown" ? null : found;
+        const head = [
+            `<meta property="csp-nonce" nonce="${nonce}" />`,
+            isApp ? "" : PAGE_POLICY_MARK,
+            page ? `<style nonce="${nonce}">${firstPaint(page)}</style>` : "",
+            page?.noindex ? '<meta name="robots" content="noindex" />' : "",
+        ].join("");
+        const html = await Bun.file(document).text();
+        return new Response(html.replace("</head>", `${head}</head>`), {
+            headers: {
+                "content-type": "text/html; charset=utf-8",
+                "cache-control": "no-cache",
+                "content-security-policy": isApp
+                    ? appPolicy(nonce, found)
+                    : pagePolicy(nonce, page),
+                ...(page?.noindex ? { "x-robots-tag": "noindex" } : {}),
+            },
         });
     };
 }
@@ -318,7 +319,16 @@ export function mountEndpoints(app: Brick.App, options: { staticDir?: string } =
                       .from(statusPages)
                       .where(where)) as PageHead[])
                 : [];
-            return row ?? (isStatus ? "unknown" : null);
+            if (row) return row;
+            if (isStatus) return "unknown";
+            if (parts[0] === "preview" && parts.length === 1) return "preview";
+            if (parts.length > 0 || host === appHost) return "app";
+            const [anyDomain] = await db
+                .select({ id: statusPages.id })
+                .from(statusPages)
+                .where(isNotNull(statusPages.domainVerifiedAt))
+                .limit(1);
+            return anyDomain ? "hidden domain" : "app";
         };
     const staticDir = options.staticDir ?? staticDirFromEnv();
     const serve = (request: Request) =>

@@ -15,14 +15,12 @@ import { github, google } from "better-auth/social-providers";
 import type { GenericEndpointContext } from "@better-auth/core";
 import type { DBAdapterInstance } from "better-auth/types";
 import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
+import { AGENTS, keepWithConsent } from "./agents";
 import type { Auth } from "./auth";
 import {
     account,
     invitation,
     member,
-    oauthAccessToken,
-    oauthConsent,
-    oauthRefreshToken,
     organization,
     passkey,
     session,
@@ -210,8 +208,6 @@ const refuse = (
 
 /** Told to the browser once, by a cookie, because the way back from a provider can end on any page. */
 export const CLAIMED_COOKIE = "wakebird_claimed";
-
-const AGENTS = [oauthAccessToken, oauthRefreshToken, oauthConsent];
 
 const holding = (db: any, userId: string, change: (tx: any, proven: boolean) => Promise<void>) =>
     db.transaction(async (tx: any) => {
@@ -505,7 +501,14 @@ export function ssoAuth(options: {
                 transaction: (run) => run(outer),
                 create: async (args: any) => {
                     try {
-                        return await inner.create(args);
+                        const row: any = await inner.create(args);
+                        await keepWithConsent(db, args.model, args.data, () =>
+                            inner.delete({
+                                model: args.model,
+                                where: [{ field: "id", value: row.id }],
+                            }),
+                        );
+                        return row;
                     } catch (error) {
                         const code = (error as { cause?: { code?: string } }).cause?.code;
                         if (args.model !== "account" || code !== "23505") throw error;

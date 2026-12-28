@@ -77,6 +77,7 @@ export const maintenanceResource = Brick.crud(uptime, {
         activeUntil: { read: true, create: true, update: true, schema: MaybeDate },
         active: { read: true, create: true, update: true },
         activatedAt: { read: true },
+        showOnStatusPages: { read: true, create: true, update: true },
         monitorIds: { read: true, create: true, update: true, schema: Ids },
     },
     hooks: {

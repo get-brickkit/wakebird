@@ -64,6 +64,8 @@ export const MonitorView = Schema.Struct({
     failures: Schema.Number,
     retries: Schema.Number,
     maintenance: Schema.Boolean,
+    /** In maintenance, and status pages do not say so. */
+    privateMaintenance: Schema.Boolean,
     downSince: Num,
     last: Schema.NullOr(
         Schema.Struct({

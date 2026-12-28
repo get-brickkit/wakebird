@@ -4,7 +4,7 @@ import { Effect, Option, Schema } from "effect";
 import { Command, Dom, Navigation } from "foldkit";
 import { contract } from "../_brick/contract";
 import { Message } from "./model";
-import { styleNonce } from "./nonce";
+import { hasPagePolicy } from "./nonce";
 import { arrived, sendOn } from "./send-on";
 import { copyText } from "./browser";
 import { replayEarlyClicks } from "./early-clicks";
@@ -410,7 +410,7 @@ export const LoadWorkspace = Command.define("LoadWorkspace", {
 export const LoadInstance = Command.define("LoadInstance", {
     messages: [Message.LoadedInstance, Message.FailedRequest],
     execute: call(() => api().uptime.instance({ host: location.host })).pipe(
-        Effect.map((instance) => Message.LoadedInstance({ instance, policy: styleNonce() !== "" })),
+        Effect.map((instance) => Message.LoadedInstance({ instance, policy: hasPagePolicy() })),
         Effect.catch(failed("instance")),
     ),
 });
@@ -488,6 +488,14 @@ export const LoadPasskeys = Command.define("LoadPasskeys", {
             }),
         ),
         Effect.catch(failed("passkeys")),
+    ),
+});
+
+export const LoadAgents = Command.define("LoadAgents", {
+    messages: [Message.LoadedAgents, Message.FailedRequest],
+    execute: call(() => api().uptime.agents({})).pipe(
+        Effect.map((agents) => Message.LoadedAgents({ agents })),
+        Effect.catch(failed("agents")),
     ),
 });
 
@@ -644,7 +652,7 @@ export const LoadPublic = Command.define("LoadPublic", {
     messages: [Message.LoadedPublic, Message.FailedPublic],
     execute: ({ slug }) =>
         call(() => {
-            arrived(slug, styleNonce() !== "");
+            arrived(slug, hasPagePolicy());
             return api().uptime.publicStatus({ slug, token: savedToken(slug) });
         }).pipe(
             Effect.map((page) => Message.LoadedPublic({ page })),
@@ -857,6 +865,7 @@ const mutations: Record<string, (p: any) => Promise<unknown>> = {
             throw error;
         }),
     revokeOthers: () => authRequest("revoke-other-sessions", {}),
+    signOutAgent: (p) => api().uptime.signOutAgent(p),
     revokeKey: ({ id }) => authRequest("api-key/delete", { keyId: id }),
     saveSmtp: (p) => api().uptime.saveSmtpSettings(p),
     setPageDomain: (p) => api().uptime.setPageDomain(p),

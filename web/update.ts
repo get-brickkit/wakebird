@@ -25,6 +25,7 @@ import {
     LoadSmtp,
     LoadMonitors,
     LoadOAuthClient,
+    LoadAgents,
     LoadPasskeys,
     LoadPublic,
     LoadPagePreview,
@@ -116,7 +117,7 @@ const tabCommands = (route: AppRoute) => {
     if (route._tag !== "Settings") return [];
     const tab = settingsTab(route);
     return [
-        ...(tab === "security" ? [LoadPasskeys()] : []),
+        ...(tab === "security" ? [LoadPasskeys(), LoadAgents()] : []),
         ...(tab === "security" || tab === "profile" ? [LoadAccounts()] : []),
     ];
 };
@@ -185,6 +186,7 @@ const noOrg = {
     creating: null,
     confirm: null,
     passkeys: null,
+    agents: null,
     accounts: null,
     smtp: null,
     invite: null,
@@ -327,6 +329,8 @@ const confirmed = (c: { kind: string; id: string }): Message => {
             return Message.ClickedConfirmRevoke({ id: c.id });
         case "passkey":
             return Message.ClickedDeletePasskey({ id: c.id });
+        case "agent":
+            return Message.ClickedSignOutAgent({ id: c.id });
         case "account":
             return Message.ClickedUnlink({ id: c.id });
         case "member":
@@ -364,6 +368,7 @@ const withAnswer = (model: Model, op: string, answer: unknown): Partial<Model> =
 const DONE: Record<string, string> = {
     updateProfile: "Name saved.",
     changePassword: "Password changed. Other devices are signed out.",
+    signOutAgent: "Agent signed out.",
     revokeOthers: "Signed out of your other sessions.",
     saveSmtp: "Mail settings saved.",
     updatePage: "Saved.",
@@ -371,6 +376,17 @@ const DONE: Record<string, string> = {
 
 const SERVER_PATH =
     /^\/(api|badge|mcp|\.well-known)(\/|$)|^\/status\/[^/]+\/rss$|^\/changelog\.xml$/;
+
+/**
+ * The root of a custom domain is its status page, whatever the address says after it. What is shown there stays:
+ * the page, or the message that it cannot be shown. Null: this document is for another page and must be left.
+ */
+const routeAt = (model: Model, url: Url): AppRoute | null => {
+    if (model.instance?.edition === STATIC_SITE.edition) return staticRoute(url);
+    const route = urlToRoute(url);
+    if (route._tag !== "Home" || (model.instance?.domainSlug ?? null) === null) return route;
+    return ["Status", "Home", "Unshown"].includes(model.route._tag) ? model.route : null;
+};
 
 // The policy of a status page came with its document, so a way in or out of one loads a new document.
 const changesPolicy = (model: Model, to: Url): boolean => {
@@ -393,10 +409,14 @@ const testing = (model: Model, id: string): Model => ({
 export const update = (model: Model, message: Message): Result =>
     Message.match<Result>(message, {
         ChangedUrl: ({ url }) => {
-            const route =
-                model.instance?.edition === STATIC_SITE.edition
-                    ? staticRoute(url)
-                    : urlToRoute(url);
+            const route = routeAt(model, url);
+            if (route === null)
+                return { model, commands: [SendOn({ slug: model.instance!.domainSlug! })] };
+            // Only the part after the "#" changed: what is on the screen stays there.
+            const samePage =
+                route._tag === "Status" &&
+                model.route._tag === "Status" &&
+                route.slug === model.route.slug;
             const { opening } = model.search;
             const next: Model = {
                 ...withoutLook(model),
@@ -424,8 +444,8 @@ export const update = (model: Model, message: Message): Result =>
                         ? model.newLocation
                         : null,
                 search: { ...emptySearch, said: model.search.said },
-                publicState: route._tag === "Status" ? "loading" : model.publicState,
-                publicPage: route._tag === "Status" ? null : model.publicPage,
+                publicState: route._tag === "Status" && !samePage ? "loading" : model.publicState,
+                publicPage: route._tag === "Status" && !samePage ? null : model.publicPage,
             };
             const redirect = model.session === SESSION.SignedIn && isAuthRoute(route);
             const opened =
@@ -434,7 +454,11 @@ export const update = (model: Model, message: Message): Result =>
                 model: { ...opened.model, picks: next.picks },
                 commands: redirect
                     ? [Navigate({ href: "/" })]
-                    : [...enter(next, route), ...scrollToHash(url), ...(opened.commands ?? [])],
+                    : [
+                          ...(samePage ? [] : enter(next, route)),
+                          ...scrollToHash(url),
+                          ...(opened.commands ?? []),
+                      ],
             };
         },
         ClickedLink: ({ request }) => {
@@ -880,6 +904,9 @@ export const update = (model: Model, message: Message): Result =>
             commands: [AnswerConsent({ accept })],
         }),
         CompletedOAuthStep: ({ href }) => ({ model, commands: [LoadHref({ href })] }),
+        LoadedAgents: ({ agents }) => ({
+            model: { ...model, agents, errors: withError(model, "agents", null) },
+        }),
         LoadedPasskeys: ({ passkeys }) => ({
             model: { ...model, passkeys, errors: withError(model, "passkeys", null) },
         }),
@@ -1146,6 +1173,8 @@ export const update = (model: Model, message: Message): Result =>
         }),
         ClickedToggleWindow: ({ id, active }) =>
             mutate(model, "form:list", "updateWindow", { id, data: { active } }),
+        ClickedShowWindow: ({ id, showOnStatusPages }) =>
+            mutate(model, "form:list", "updateWindow", { id, data: { showOnStatusPages } }),
         SucceededTestChannel: ({ id, ok, error }) => ({
             model: {
                 ...model,
@@ -1408,6 +1437,13 @@ export const update = (model: Model, message: Message): Result =>
         SubmittedPassword: () =>
             submit(model, "form:password", "changePassword", passwordPayload(model.fields)),
         ClickedDeletePasskey: ({ id }) => mutate(model, "passkeys:list", "deletePasskey", { id }),
+        ClickedSignOutAgent: ({ id }) =>
+            mutate(
+                { ...model, done: withoutKey(model.done, "agents:list") },
+                "agents:list",
+                "signOutAgent",
+                { id },
+            ),
         ClickedUnlink: ({ id }) => mutate(model, "methods:list", "unlinkAccount", { id }),
         LoadedAccounts: ({ accounts }) => ({
             model: { ...model, accounts, errors: withError(model, "methods:list", null) },

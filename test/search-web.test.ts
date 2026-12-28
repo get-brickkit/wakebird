@@ -57,6 +57,7 @@ const monitor = (id: string, extra: Partial<MonitorView> = {}): MonitorView => (
     failures: 0,
     retries: 1,
     maintenance: false,
+    privateMaintenance: false,
     downSince: null,
     last: null,
     heartbeats: [],

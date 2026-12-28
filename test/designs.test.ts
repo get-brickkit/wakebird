@@ -457,7 +457,7 @@ describe("a page without a state yet", () => {
                 { name: "Rest", monitors: [service("c")] },
             ],
         };
-        expect(sentence(silent)).toBe("2 of 3 services have no data right now: a, b.");
+        expect(sentence(silent)).toBe("The state of 2 of 3 services is not known right now: a, b.");
     });
 });
 
@@ -506,7 +506,7 @@ describe("a page in each theme", () => {
         });
 
     for (const design of DESIGN_IDS)
-        it(`${design} does not say that all is well when a service has no data or is not checked`, () => {
+        it(`${design} does not say that all is well when the state of a service is not known`, () => {
             const fine = /All systems operational|Everything is up|not aware of any problems/;
             const of = (overall: string, state: string) =>
                 text(
@@ -520,7 +520,7 @@ describe("a page in each theme", () => {
             expect(of("operational", "up")).toMatch(fine);
             for (const [overall, state, headline] of [
                 ["unchecked", "unchecked", /not being checked/],
-                ["nodata", "unknown", /no data/],
+                ["nodata", "unknown", /not known/],
             ] as const) {
                 expect(of(overall, state)).not.toMatch(fine);
                 expect(of(overall, state)).toMatch(headline);

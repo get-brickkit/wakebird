@@ -62,7 +62,7 @@ const PREVIEW: ImportPreview = {
     ],
     channels: [{ name: "Slack", kind: "slack" }],
     pages: [],
-    windows: [{ title: "Maintenance", kind: "weekly" }],
+    windows: [{ title: "Maintenance", kind: "weekly", showOnStatusPages: true }],
     warnings: ["The discord alert uses a placeholder."],
     skipped: [{ kind: "monitor", name: "broker", reason: "ssh endpoints are not supported" }],
 };
