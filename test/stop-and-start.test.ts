@@ -116,8 +116,13 @@ describeDatabase("a server that stops, or is killed, during a check", () => {
         await query(`update locations set protocol = 1, last_seen_at = ${Date.now() + 600_000}
             where id = '${place.id}'`);
         await add("shop", quick.url.href);
-        await add("hangs", silent.url);
-        await add("hangs in a round", silent.url, { locationIds: ["server", place.id] });
+        await add("hangs", silent.url, { paused: true });
+        await add("hangs in a round", silent.url, {
+            locationIds: ["server", place.id],
+            paused: true,
+        });
+        // Both at once, so that one sweep takes them together.
+        await query("update monitors set paused = false where name like 'hangs%'");
     };
     const kill = async (child: Child) => {
         child.process.kill("SIGKILL");

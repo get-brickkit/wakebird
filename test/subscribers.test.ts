@@ -895,6 +895,16 @@ suite("updates by email", () => {
 
                 Object.assign(sink.answer, { delay: 0, silentAt: "" });
                 const next = await openApp({ mailer: undefined, databaseUrl: TEST_DATABASE_URL! });
+                const left = await next.db
+                    .select({ status: outbox.status, attempts: outbox.attempts })
+                    .from(outbox)
+                    .where(eq(outbox.listener, "mail-subscriber"));
+                // One that nobody has keeps its tries. The other may have arrived.
+                expect(left).toEqual([
+                    handedOver
+                        ? { status: "delivered", attempts: 1 }
+                        : { status: "pending", attempts: 0 },
+                ]);
                 await next.db.update(outbox).set({ availableAt: new Date(0) });
                 await next.settle();
                 expect(sink.got).toHaveLength(1);
