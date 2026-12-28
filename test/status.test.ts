@@ -148,6 +148,7 @@ suite("the public status page", () => {
             "locked",
             "certDaysLeft",
             "subscribe",
+            "showPoweredBy",
             "uptime30d",
             "look",
             ...Object.keys(DEFAULT_LOOK),

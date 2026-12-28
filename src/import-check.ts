@@ -42,6 +42,7 @@ export const pageInput = (p: PlanPage, idsOf: (refs: readonly string[]) => strin
     ...(p.footer ? { footer: p.footer } : {}),
     ...(p.customCss ? { customCss: p.customCss } : {}),
     ...(p.noindex ? { noindex: true } : {}),
+    ...(p.showPoweredBy === false ? { showPoweredBy: false } : {}),
     ...(p.logoUrl ? { logoUrl: p.logoUrl } : {}),
 });
 export const windowInput = (

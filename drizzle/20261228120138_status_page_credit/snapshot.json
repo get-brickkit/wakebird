@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "30ac2c0a-a247-4e7e-ae46-9565086b36b6",
+  "prevIds": [
+    "7e78b5ef-a730-4a33-97f9-2d7dd19569d3"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "status_pages",
+        "show_powered_by"
+      ],
+      "writes": [
+        "s|col|public.status_pages.show_powered_by",
+        "n|col|public.status_pages.show_powered_by",
+        "e|col|public.status_pages.show_powered_by"
+      ],
+      "reads": [
+        "n|tbl|public.status_pages",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "status_pages",
+        "name": "show_powered_by",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

@@ -332,6 +332,7 @@ export function draftOf(page: StatusPage, fields: Fields): StatusPage {
         headerUrl: get("header", page.headerUrl).trim(),
         showCertExpiry: yes("cert", page.showCertExpiry),
         noindex: yes("noindex", page.noindex),
+        showPoweredBy: yes("credit", page.showPoweredBy),
         emailUpdates: get("email", page.emailUpdates),
     };
 }

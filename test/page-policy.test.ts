@@ -311,6 +311,7 @@ describeDatabase("the header", () => {
             description: "About",
             logoUrl: LOGO,
             footer: "Foot",
+            showPoweredBy: true,
             customCss: "h1{background:url(data:image/png;base64,AA)} p{background:url(/a.png)}",
             theme: "auto",
             look: DEFAULT_LOOK,

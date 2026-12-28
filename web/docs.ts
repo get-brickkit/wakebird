@@ -473,9 +473,8 @@ It never shows ids, addresses, hosts, error text, channels or accounts. Only nam
 | Light or dark | Auto (follows the visitor's system), light or dark |
 | Certificate expiry | Show the days left for certificate monitors on the page |
 | Hide from search engines | See below |
+| Show Powered by Wakebird | On. Turn it off to remove "Powered by Wakebird, built on Brick" and the "Built with Brickkit" button from the page, also on a custom domain. "Updated automatically." stays |
 | Let visitors subscribe by email | Off. See below |
-
-The line "Powered by Wakebird, built on Brick" stays on every page.
 
 ### Themes
 
@@ -861,7 +860,7 @@ Every answer is JSON and times are ISO 8601. A missing, wrong, revoked or expire
 | \`GET /api/v1/monitors/:id\` | The same, plus \`recentChecks\` (the last 50), \`responseTimes\` (24 hours in 10 minute buckets), \`dailyUptime\` (30 days) and recent \`incidents\`. A certificate monitor adds \`ignoreTls\` and, in \`lastCheck\`, \`certificateNote\`: why a browser would refuse the certificate, empty when it would not, null when no certificate was read or only its end date was checked (in the list too). A monitor of a provider's status page adds \`components\` (names, empty for the whole page) and \`degradedIsDown\` (in the list too). An Alertmanager monitor adds \`matchers\`, \`alertExpiryHours\` and \`lastCallAt\` (in the list too), and has \`responseTimes\` empty and no response time figures. For HTTP(S), \`lastCheck.timing\` and \`avgTiming\` (24 hour average, of the checks named by \`avgTimingOf\`: \`successful\` or \`failed\`) give \`dnsMs\`, \`connectMs\`, \`tlsMs\`, \`waitMs\` and \`downloadMs\`. With locations, \`locations\` has the last check of each |
 | \`GET /api/v1/locations\` | Where monitors can be checked from: \`id\`, \`name\`, \`builtin\` (the server itself), \`status\` (\`online\`, \`offline\`, \`waiting\` for its first call, \`upgrade\`) \`lastSeenAt\` and \`lastFailure\` (the last mail to the owners about it that did not arrive, or null). Never a token |
 | \`GET /api/v1/incidents?state=open\\|all&since=<ISO time>\` | Incidents, newest first, at most 100. \`since\` keeps those that began or ended at or after it |
-| \`GET /api/v1/status-pages\` | Your status pages, with their theme and look, overall status, monitors by group, open incidents, maintenance, posts, \`emailUpdates\` and the number of confirmed email \`subscribers\` |`,
+| \`GET /api/v1/status-pages\` | Your status pages, with their theme and look, overall status, monitors by group, open incidents, maintenance, posts, \`showPoweredBy\`, \`emailUpdates\` and the number of confirmed email \`subscribers\` |`,
     },
     {
         slug: "mcp",
@@ -916,7 +915,7 @@ All tools answer JSON text.
 | \`list_monitors\` | none | State, uptime and last check of every monitor. A good first call |
 | \`get_monitor\` | \`id\` | One monitor with its recent checks, response times, daily uptime and incidents, and where the time of an HTTP check goes. An Alertmanager monitor shows its matchers, expiry and last call instead of response times |
 | \`list_incidents\` | \`state\` (\`open\` or \`all\`), \`since\` (ISO time) | Incidents, newest first |
-| \`get_status_page\` | \`slug\` | One of your status pages, as a visitor sees it, with \`emailUpdates\` and the number of email \`subscribers\` |
+| \`get_status_page\` | \`slug\` | One of your status pages, as a visitor sees it, with \`showPoweredBy\`, \`emailUpdates\` and the number of email \`subscribers\` |
 | \`recent_changes\` | \`since\` (ISO time) | Monitors going down or up and maintenance starting or ending since a time, newest first. Poll it with the time of your last call |
 | \`list_channels\` | none | Channels with their settings and \`lastFailure\`, the last alert that the channel could not deliver. Secrets show only as a hint |
 | \`list_locations\` | none | Where monitors can be checked from, whether each is online, and \`lastFailure\`, the last mail to the owners about it that did not arrive. Locations are added in the app, because that shows a token |
@@ -931,7 +930,7 @@ All tools answer JSON text.
 | \`read_status_page\` | Look at the public status page of a provider by \`url\`: whether Wakebird can follow it, what it reports and its components. Creates nothing |
 | \`check_monitor_now\` | Check now and return the result |
 | \`create_channel\`, \`delete_channel\`, \`test_channel\` | Channels of any kind, from \`config\` (or \`target\` for a kind with one setting). \`sign\` makes a webhook's signing secret, returned once |
-| \`create_status_page\`, \`update_status_page\` | A page by \`title\` (the \`slug\` is derived when left out) with \`groups\` or a \`monitorIds\` shortcut. Also \`logoUrl\`, \`footer\`, \`customCss\`, \`theme\` (\`auto\`, \`light\` or \`dark\`), \`design\` (the page's theme: ${DESIGN_IDS.map((id) => `\`${id}\``).join(", ")}), \`brandColor\` (\`#rrggbb\`), \`brandUp\`, \`corners\`, \`width\`, \`history\`, \`headerUrl\`, \`showCertExpiry\`, \`noindex\`, \`emailUpdates\` (\`off\`, \`posts\` or \`all\`) and a write-only \`password\` (empty removes it on update) |
+| \`create_status_page\`, \`update_status_page\` | A page by \`title\` (the \`slug\` is derived when left out) with \`groups\` or a \`monitorIds\` shortcut. Also \`logoUrl\`, \`footer\`, \`customCss\`, \`theme\` (\`auto\`, \`light\` or \`dark\`), \`design\` (the page's theme: ${DESIGN_IDS.map((id) => `\`${id}\``).join(", ")}), \`brandColor\` (\`#rrggbb\`), \`brandUp\`, \`corners\`, \`width\`, \`history\`, \`headerUrl\`, \`showCertExpiry\`, \`noindex\`, \`showPoweredBy\`, \`emailUpdates\` (\`off\`, \`posts\` or \`all\`) and a write-only \`password\` (empty removes it on update) |
 | \`set_monitor_badges\` | Turn a monitor's badges on or off (\`rotate\` for new addresses) and return their addresses |
 | \`post_status_update\` | A post on a status page: title, body, severity, resolved |
 | \`import_config\` | Move from another tool. \`source\` is \`uptime-kuma\`, \`gatus\` or \`checkmate\`, \`content\` is the export as text (up to 2 MB), and \`dryRun\` shows what would happen without creating anything. See [Importing](/docs/importing) |

@@ -145,6 +145,23 @@ suite("status page settings", () => {
         });
     });
 
+    it("shows the credit until a page turns it off, also behind a password", async () => {
+        const x = await open();
+        const a = await x.signUp();
+        const { page } = await pageWith(x, a);
+        const shown = async () => ((await (await status(x)).json()) as any).showPoweredBy;
+        expect(await shown()).toBe(true);
+        await expectStatus(
+            await crudOf(a, "status-page").update(page.id, { showPoweredBy: false }),
+            200,
+        );
+        expect(await shown()).toBe(false);
+        const [row] = await crudOf(a, "status-page").list();
+        expect(row.showPoweredBy).toBe(false);
+        await a.call("/api/uptime/set-page-password", { id: page.id, password: "hunter22" });
+        expect(await shown()).toBe(false);
+    });
+
     it("keeps Signal until a page chooses, and refuses a look it does not know, naming the ones it does", async () => {
         const x = await open();
         const a = await x.signUp();
@@ -597,7 +614,12 @@ suite("MCP page settings and badges", () => {
             design: "ribbon",
             brandColor: "#ea580c",
             corners: "default",
+            showPoweredBy: true,
         });
+        await rpc(x, key, "update_status_page", { slug: "t", showPoweredBy: false });
+        expect((await rpc(x, key, "get_status_page", { slug: "t" })).data.showPoweredBy).toBe(
+            false,
+        );
         const unknown = await rpc(x, key, "update_status_page", { slug: "t", design: "neon" });
         expect(unknown.isError).toBe(true);
         for (const design of DESIGN_IDS) expect(unknown.data).toContain(design);

@@ -1,0 +1,1 @@
+ALTER TABLE "status_pages" ADD COLUMN "show_powered_by" boolean DEFAULT true NOT NULL;

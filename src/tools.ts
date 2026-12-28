@@ -283,6 +283,12 @@ export const PAGE_SETTINGS = {
     noindex: Schema.optional(
         Schema.Boolean.annotate({ description: "Ask search engines not to list the page" }),
     ),
+    showPoweredBy: Schema.optional(
+        Schema.Boolean.annotate({
+            description:
+                'Show "Powered by Wakebird, built on Brick" and the "Built with Brickkit" button on the page. On unless you turn it off',
+        }),
+    ),
     emailUpdates: Schema.optional(
         oneOf(EMAIL_UPDATES).annotate({
             description:

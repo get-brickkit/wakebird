@@ -77,6 +77,7 @@ export const previewPage = (
         description: draft.description,
         logoUrl: https(draft.logoUrl),
         footer: draft.footer,
+        showPoweredBy: draft.showPoweredBy,
         customCss: safeCss(draft.customCss),
         theme: show.mode,
         look: lookSettings(draft),

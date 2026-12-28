@@ -30,6 +30,7 @@ export interface PlanPage {
     footer?: string;
     customCss?: string;
     noindex?: boolean;
+    showPoweredBy?: boolean;
     logoUrl?: string;
     domain?: string;
 }
