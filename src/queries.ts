@@ -134,6 +134,7 @@ type ShownRow = CheckedRow &
     Pick<MonitorRow, "name" | "type" | "state"> & {
         certDaysLeft?: number | null;
     };
+type Answered = Pick<MonitorRow, "id" | "lastCheckedAt"> & { answer: boolean | null };
 type Day = { up: number; total: number };
 type PlannedWindow = Window & { title: string; showOnStatusPages: boolean };
 
@@ -230,44 +231,36 @@ export function createQueries(db: any) {
         );
 
     /**
-     * What visitors may know of maintenance. The state of a monitor stands still during a window. In one that they do
-     * not see, `answers` has what the last check saw, so that the page does not go on saying "up".
+     * What the last check of a monitor saw, if it was made during maintenance. The state of the monitor stands still
+     * then, and until the next check, so it can be the one from before. Null when the state has the last check in it.
      */
-    const forVisitors = (ws: PlannedWindow[], ids: readonly string[], now: number) =>
-        Effect.gen(function* () {
-            const shown = ws.filter((w) => w.showOnStatusPages);
-            const quiet = quietAt(shown, now);
-            // Also after the window: the state is the old one until the next check.
-            const inPrivate = new Set(ws.flatMap((w) => (w.showOnStatusPages ? [] : w.monitorIds)));
-            const hidden = ids.filter((id) => inPrivate.has(id) && !quiet(id));
-            const last = db
-                .select({ ok: checks.ok, maintenance: checks.maintenance })
-                .from(checks)
-                .where(eq(checks.monitorId, monitors.id))
-                .orderBy(desc(checks.checkedAt))
-                .limit(1)
-                .as("last_check");
-            const rows =
-                hidden.length === 0
+    const answerInWindow = () =>
+        db
+            .select({
+                answer: sql<
+                    boolean | null
+                >`case when ${checks.maintenance} then ${checks.ok} end`.as("answer"),
+            })
+            .from(checks)
+            .where(eq(checks.monitorId, monitors.id))
+            .orderBy(desc(checks.checkedAt))
+            .limit(1)
+            .as("last_check");
+
+    /** What visitors may know of maintenance, and the answers that count for them in place of the state. */
+    const forVisitors = (ws: PlannedWindow[], rows: readonly Answered[], now: number) => {
+        const shown = ws.filter((w) => w.showOnStatusPages);
+        const quiet = quietAt(shown, now);
+        const answers = new Map(
+            rows.flatMap((m) =>
+                // Without a time, what is checked has changed, and the answer is about something else.
+                m.answer === null || m.lastCheckedAt === null || quiet(m.id)
                     ? []
-                    : yield* q(
-                          () =>
-                              db
-                                  .select({
-                                      id: monitors.id,
-                                      ok: last.ok,
-                                      during: last.maintenance,
-                                  })
-                                  .from(monitors)
-                                  .innerJoinLateral(last, sql`true`)
-                                  .where(inArray(monitors.id, hidden)) as Promise<
-                                  { id: string; ok: boolean; during: boolean }[]
-                              >,
-                      );
-            // A check outside a window is in the state already.
-            const answers = new Map(rows.filter((r) => r.during).map((r) => [r.id, r.ok]));
-            return { shown, quiet, answers };
-        });
+                    : [[m.id, m.answer] as const],
+            ),
+        );
+        return { shown, quiet, answers };
+    };
 
     const announced = (ws: PlannedWindow[], ids: readonly string[], now: number) =>
         ws
@@ -682,8 +675,9 @@ export function createQueries(db: any) {
      * The state for people outside the team, who should not read "down" where nobody said so, nor "up" where nothing
      * checks. One that was down stays down.
      *
-     * A failure in a window that visitors do not see is "unknown" to them, as other things are. "maintenance" would
-     * give the window away, "up" would be false, and it does not count as down.
+     * A failure during maintenance that they do not see, or that is over, is "unknown" to them until the next check, as
+     * other things are. "maintenance" would give a private window away, "up" would be false, and it does not count as
+     * down.
      */
     const publicState = (
         m: ShownRow,
@@ -710,6 +704,7 @@ export function createQueries(db: any) {
                 .orderBy(desc(checks.checkedAt))
                 .limit(1)
                 .as("latest_cert");
+            const last = answerInWindow();
             const shownMonitor = {
                 id: monitors.id,
                 name: monitors.name,
@@ -722,6 +717,7 @@ export function createQueries(db: any) {
                 undecidedAt: monitors.undecidedAt,
                 createdAt: monitors.createdAt,
                 unanswered: monitors.unanswered,
+                answer: last.answer,
             };
             const ofPage = and(inArray(monitors.id, ids), eq(monitors.orgId, page.orgId));
             const [rows, dailyOf, ws, open, posts] = yield* Effect.all(
@@ -734,12 +730,14 @@ export function createQueries(db: any) {
                                   ? await db
                                         .select({ ...shownMonitor, certDaysLeft: latestCert.days })
                                         .from(monitors)
+                                        .leftJoinLateral(last, sql`true`)
                                         .leftJoinLateral(latestCert, sql`true`)
                                         .where(ofPage)
                                   : await db
                                         .select(shownMonitor)
                                         .from(monitors)
-                                        .where(ofPage)) as ShownRow[],
+                                        .leftJoinLateral(last, sql`true`)
+                                        .where(ofPage)) as (ShownRow & Answered)[],
                     ),
                     daily(ids, now, 90),
                     windows(page.orgId),
@@ -757,7 +755,7 @@ export function createQueries(db: any) {
                 { concurrency: "unbounded" },
             );
             const byId = new Map(rows.map((m) => [m.id, m]));
-            const { shown: shownWindows, quiet, answers } = yield* forVisitors(ws, ids, now);
+            const { shown: shownWindows, quiet, answers } = forVisitors(ws, rows, now);
             const unknown = downOnlyUnreadable(open);
             const lost = yield* uncheckedOf(page.orgId, rows, now);
             const groups = page.groups.map((g) => ({
@@ -947,10 +945,16 @@ export function createQueries(db: any) {
 
     const badge = (token: string, now = Date.now()) =>
         Effect.gen(function* () {
-            const [m] = (yield* q(() =>
-                db.select().from(monitors).where(eq(monitors.badgeToken, token)),
-            )) as MonitorRow[];
-            if (!m) return null;
+            const last = answerInWindow();
+            const [found] = (yield* q(() =>
+                db
+                    .select({ m: monitors, answer: last.answer })
+                    .from(monitors)
+                    .leftJoinLateral(last, sql`true`)
+                    .where(eq(monitors.badgeToken, token)),
+            )) as { m: MonitorRow; answer: boolean | null }[];
+            if (!found) return null;
+            const { m, answer } = found;
             const [ws, open, [day], dailyOf] = yield* Effect.all(
                 [
                     windows(m.orgId),
@@ -968,7 +972,7 @@ export function createQueries(db: any) {
             const days = dailyOf(m.id);
             const week = sum(days.slice(-7));
             const month = sum(days);
-            const { quiet, answers } = yield* forVisitors(ws, [m.id], now);
+            const { quiet, answers } = forVisitors(ws, [{ ...m, answer }], now);
             return {
                 name: m.name,
                 state: publicState(
@@ -991,13 +995,20 @@ export function createQueries(db: any) {
             if (!page) return null;
             const ids = [...new Set(page.groups.flatMap((g) => g.monitorIds))];
             const since = now - 14 * DAY_MS;
+            const last = answerInWindow();
             const rows = ids.length
                 ? ((yield* q(() =>
                       db
-                          .select({ id: monitors.id, name: monitors.name })
+                          .select({
+                              id: monitors.id,
+                              name: monitors.name,
+                              lastCheckedAt: monitors.lastCheckedAt,
+                              answer: last.answer,
+                          })
                           .from(monitors)
+                          .leftJoinLateral(last, sql`true`)
                           .where(and(inArray(monitors.id, ids), eq(monitors.orgId, page.orgId))),
-                  )) as { id: string; name: string }[])
+                  )) as (Answered & { name: string })[])
                 : [];
             const names = new Map(rows.map((m) => [m.id, m.name]));
             // Where an outage of a status page was closed because the page went silent, not because it ended.
@@ -1034,7 +1045,7 @@ export function createQueries(db: any) {
                     .orderBy(desc(statusPosts.createdAt))
                     .limit(50),
             )) as (typeof statusPosts.$inferSelect)[];
-            const { answers } = yield* forVisitors(yield* windows(page.orgId), ids, now);
+            const { answers } = forVisitors(yield* windows(page.orgId), rows, now);
             // One that the page has cleared already: it closes at the first check after the window.
             const cleared = (i: (typeof list)[number]) =>
                 i.resolvedAt === null && answers.get(i.monitorId) === true;

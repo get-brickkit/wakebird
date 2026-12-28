@@ -431,7 +431,7 @@ Set **Show on status pages** to No when visitors should not know of the window. 
 
 A private window works like any other for your team: no incident, no alert, and the checks are left out of uptime. Everyone in the team sees it, marked as private. Visitors see no title, no times and no word of maintenance: not on the page, on its own domain, in its feed, on badges or in mails to subscribers.
 
-For a monitor in a private window, and after it until the next check, visitors see what the last check saw:
+While a private window runs, visitors see what the last check of its monitors saw:
 
 | The last check | Visitors see |
 | --- | --- |
@@ -439,7 +439,11 @@ For a monitor in a private window, and after it until the next check, visitors s
 | Failed, and the monitor was not down before the window | Unknown. That does not count as down, and the page does not say why |
 | Failed, and the monitor was already down when the window began | Outage, as before the window |
 
-"Unknown" is also what visitors see when a provider's status page cannot be read. The page does not say "Operational" about something that fails. If you want visitors to know that the work is planned, make the window public.
+When an outage from before the window ends in it, the page shows "Operational". If the monitor fails again in the same window, the outage is back on the page with the time when it first began.
+
+When a window ends, private or public, or you delete it, the result of its last check stands until the next check. After that, the monitor is checked as usual: a failure counts towards your retries, and until they are used up the page says "Operational".
+
+"Unknown" is also what visitors see when a provider's status page cannot be read. If you want visitors to know that the work is planned, make the window public.
 
 If a monitor is in a public and a private window at the same time, visitors see the public one.
 
@@ -1003,7 +1007,7 @@ Check these two lists before you import. They stand above the monitors:
 
 An entry that cannot be read is left out by name, and the rest is imported.
 
-A maintenance window comes along as [private](/docs/incidents#private-windows) when it would otherwise become public. Wakebird shows a window on every status page that has one of its monitors, or on none. Uptime Kuma shows it only on the pages you chose, and Checkmate on none. So a window that Uptime Kuma showed on some of these pages, but not on all, is on none of them in Wakebird. The plan names these windows, and you can make one public later.
+A maintenance window comes along as [private](/docs/incidents#private-windows) unless it was public. Wakebird shows a window on every status page that has one of its monitors, or on none. Uptime Kuma shows it only on the pages you chose, and Checkmate and Gatus on none. So a window stays public only if Uptime Kuma showed it on a page that is imported, and on every imported page that has one of its monitors. One that it showed on some of these pages is on none of them in Wakebird, and one that no page showed is private, also when its monitors are on no page yet. The plan names these windows, and you can make one public later.
 
 A window that Wakebird cannot repeat in the same way is left out. **Your monitors will alert during this maintenance.** Add a window yourself, or pause the monitors for that time.
 

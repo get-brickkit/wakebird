@@ -897,10 +897,10 @@ describeDatabase("importing", () => {
                 password: "hunter2-hunter2",
             });
             expect(p.counts).toMatchObject({ monitors: 2, channels: 1, pages: 1, windows: 2 });
-            // Checkmate's page does not show the title and times of a window. Here it comes along as private.
-            expect(p.windows.map((w: any) => [w.title, w.showOnStatusPages])).toContainEqual([
-                "Patch",
-                false,
+            // Checkmate shows no page the title and times of a window. The monitor of the second is on no page.
+            expect(p.windows.map((w: any) => [w.title, w.showOnStatusPages])).toEqual([
+                ["Patch", false],
+                ["Nightly", false],
             ]);
             expect(seen[0]).toMatchObject({ path: "/api/v1/auth/login" });
             expect(JSON.parse(seen[0]!.body)).toEqual({

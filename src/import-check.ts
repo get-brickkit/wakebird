@@ -140,35 +140,30 @@ async function problemOf(net: Net, m: PlanMonitor): Promise<string | null> {
 
 const NO_MONITORS = "none of its monitors can be imported";
 
-type Shown = { ids: ReadonlySet<string>; showed: (w: PlanWindow) => boolean };
-/** `currentOrNext` has no answer for one that begins in more than a year either. */
-const hasEnded = (w: PlanWindow, now: number) => {
-    const end = w.kind === "once" ? w.endsAt : w.activeUntil && Date.parse(w.activeUntil);
-    const whenOn = { ...windowInput(w, []), active: true } as unknown as Window;
-    return typeof end === "number" && end < now && currentOrNext(whenOn, now) === null;
-};
+/** A page that visitors can open. `ref` is the one it had in the file, if it was there. */
+type Shown = { ref: string | undefined; ids: ReadonlySet<string> };
 /**
- * Wakebird shows a window on every page that has one of its monitors, or on none. So one that was not public on each of
- * them comes along as private.
+ * Wakebird shows a window on every page that has one of its monitors, or on none. So one comes along as private, unless
+ * a page showed it, and so did each page with its monitors. A page can also be made later.
  */
 const unexposed = (pages: readonly Shown[]) => {
-    const pagesOf = new Map<string, Shown[]>();
-    for (const p of pages)
-        for (const id of p.ids) {
-            const list = pagesOf.get(id);
-            if (list) list.push(p);
-            else pagesOf.set(id, [p]);
+    const refs = new Set(pages.map((p) => p.ref));
+    const refsWith = new Map<string, (string | undefined)[]>();
+    for (const { ref, ids } of pages)
+        for (const id of ids) {
+            const list = refsWith.get(id);
+            if (list) list.push(ref);
+            else refsWith.set(id, [ref]);
         }
     return (w: PlanWindow, ids: readonly string[]): PlanWindow => {
-        // One that has ended is never shown. One that is switched off would be, as soon as somebody switches it on.
-        if (hasEnded(w, Date.now())) return w;
-        const isPublic = ids.every((id) => (pagesOf.get(id) ?? []).every((p) => p.showed(w)));
+        const showed = new Set<string | undefined>(w.shownOn);
+        const isPublic =
+            [...showed].some((ref) => refs.has(ref)) &&
+            ids.every((id) => (refsWith.get(id) ?? []).every((ref) => showed.has(ref)));
         return isPublic ? w : { ...w, showOnStatusPages: false };
     };
 };
 const refsOf = (p: PlanPage) => p.groups.flatMap((g) => g.monitorRefs);
-const showedOn = (p: PlanPage) => (w: PlanWindow) =>
-    p.ref !== undefined && (w.shownOn ?? []).includes(p.ref);
 
 /** A window that did nothing for the monitors of the plan before either. */
 const isMissed = (reason: string) => reason !== NO_MONITORS && !reason.startsWith(SWITCHED_OFF);
@@ -227,9 +222,7 @@ export async function checkPlan(plan: Plan, realNet: Net): Promise<Plan> {
             page,
         );
     });
-    const asPublic = unexposed(
-        pages.map((p) => ({ ids: new Set(refsOf(p)), showed: showedOn(p) })),
-    );
+    const asPublic = unexposed(pages.map((p) => ({ ref: p.ref, ids: new Set(refsOf(p)) })));
     const windows = plan.maintenance.flatMap((w) => {
         const window = { ...w, monitorRefs: inPlan(w.monitorRefs) };
         const input = windowInput(window, window.monitorRefs);
@@ -319,7 +312,7 @@ const doubts = (plan: Plan, { same, similar }: Matches<MonitorRow>): string[] =>
 const ALERTS_DURING =
     "Your monitors will alert during this maintenance. Add a window yourself, or pause the monitors for that time";
 const NOT_SHOWN =
-    "Wakebird shows a maintenance window on every status page with one of its monitors, or on none. These would show where they were not public, so they come with Show on status pages off: your monitors stay quiet, and no visitor sees the title or the times, also not where they were public before. You can switch it on in Maintenance";
+    "Wakebird shows a maintenance window on every status page with one of its monitors, or on none. These were not public on all of them, or not public at all, so they come with Show on status pages off: your monitors stay quiet, and no visitor sees the title or the times, also not where they were public before. You can switch it on in Maintenance";
 
 /** What only the team's own data can tell: which monitors are there already, and what visitors would newly see. */
 export async function comparePlan(db: any, orgId: string, plan: Plan): Promise<Plan> {
@@ -385,8 +378,8 @@ export async function comparePlan(db: any, orgId: string, plan: Plan): Promise<P
                 .where(eq(statusPages.orgId, orgId));
         const asPublic = unexposed([
             ...pages.map((p) => ({
+                ref: p.ref,
                 ids: new Set(refsOf(p).map(idOf)),
-                showed: showedOn(p),
             })),
             ...there.map((row) => {
                 // Only the page that an earlier import made from the same page of the file.
@@ -394,8 +387,8 @@ export async function comparePlan(db: any, orgId: string, plan: Plan): Promise<P
                     (p) => p.slug === row.slug && p.title === row.title,
                 );
                 return {
+                    ref: twin?.ref,
                     ids: new Set(row.groups.flatMap((g) => g.monitorIds)),
-                    showed: twin ? showedOn(twin) : () => false,
                 };
             }),
         ]);

@@ -125,7 +125,7 @@ export const GUIDES: readonly Guide[] = [
             "Email settings: Wakebird sends mail from its own server, so only the first recipient is kept.",
             "Custom message texts and webhook bodies, status page logos, certificate alerts (add a certificate monitor).",
             "Status pages that are not published: anyone could open them in Wakebird.",
-            "The choice of status pages for a maintenance window: Wakebird shows it on every page with one of its monitors, or on none. One that was not public on all of them comes along as private.",
+            "The choice of status pages for a maintenance window: Wakebird shows it on every page with one of its monitors, or on none. One that was not public on all of them, or not public at all, comes along as private.",
             "The Uptime Kuma login, its API keys and its general settings.",
             "The preview names each monitor, channel and page that loses something.",
             "Checks run at most every 20 seconds: faster monitors are slowed to that.",
@@ -208,7 +208,7 @@ export const GUIDES: readonly Guide[] = [
         carries: [
             "Endpoints of the supported kinds, with interval, timeout, method, headers, body, and the conditions that map to options.",
             "Alert channels from the alerting section, linked to the endpoints that alert through them, with the failure threshold as retries.",
-            "External endpoints as push monitors, and the maintenance block as a recurring window.",
+            "External endpoints as push monitors, and the maintenance block as a recurring window. It is private, because Gatus does not show it to visitors: switch on Show on status pages if they may see it.",
         ],
         leaves: [
             "Endpoints with a scheme Wakebird cannot check are listed as left out.",
@@ -285,7 +285,7 @@ export const GUIDES: readonly Guide[] = [
         ),
         carries: [
             "Monitors of the supported types, with the interval converted to seconds, up codes, matching rules, groups and tags.",
-            "With the live pull: notification channels linked to their monitors, status pages and maintenance windows. Windows of monitors on a status page come along as private, because Checkmate does not show them to visitors.",
+            "With the live pull: notification channels linked to their monitors, status pages and maintenance windows. The windows come along as private, because Checkmate does not show them to visitors.",
             "Paused monitors stay paused.",
         ],
         leaves: [

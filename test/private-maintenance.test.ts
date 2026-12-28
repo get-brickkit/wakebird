@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { Mailer, type Mail } from "../src/notify";
-import { statusPages, statusSubscribers } from "../src/schema";
+import { monitors as monitorsTable, statusPages, statusSubscribers } from "../src/schema";
 import { afterEachTest } from "./after-each";
 import { describeDatabase } from "./db";
 import { crudOf, open } from "./helpers";
@@ -120,6 +120,8 @@ describeDatabase("a maintenance window with Show on status pages off", () => {
         return { x, a, m, mails, plan, check, visitors, noTrace, seen };
     };
 
+    type Setup = Awaited<ReturnType<typeof setUp>>;
+
     it("shows no trace on any public way out while the monitor fails, and alerts nobody", async () => {
         const t = await setUp();
         await t.check(false);
@@ -188,6 +190,63 @@ describeDatabase("a maintenance window with Show on status pages off", () => {
         expect((await t.seen()).overall).toBe("operational");
         await t.check(true);
         expect((await t.seen()).overall).toBe("outage");
+    });
+
+    it("goes by the check in the window until the next one, whatever happened to the window", async () => {
+        const state = (page: any) => page.groups[0].monitors[0].state;
+        const endings = {
+            deleted: (t: Setup, id: string) => crudOf(t.a, "maintenance").remove(id),
+            "without the monitor": (t: Setup, id: string) =>
+                crudOf(t.a, "maintenance").update(id, { monitorIds: [] }),
+        };
+        for (const [ending, end] of Object.entries(endings)) {
+            const t = await setUp();
+            await t.check(false);
+            const failing = await t.plan();
+            await t.check(true);
+            await end(t, failing.id);
+            expect([ending, state(await t.seen())]).toEqual([ending, "unknown"]);
+            await t.check(true);
+            expect([ending, state(await t.seen())]).toEqual([ending, "down"]);
+
+            const over = await t.plan();
+            await t.check(false);
+            await end(t, over.id);
+            const texts = await t.visitors();
+            expect([ending, state(JSON.parse(texts.data))]).toEqual([ending, "up"]);
+            expect(JSON.parse(texts.data).incidents).toEqual([]);
+            expect(texts.feed).not.toContain("not responding");
+        }
+    });
+
+    it("does the same after a public window, which says maintenance while it runs", async () => {
+        const t = await setUp();
+        await t.check(false);
+        const made = await t.a.call("/api/uptime/maintenance", {
+            title: "Database upgrade",
+            kind: "manual",
+            monitorIds: [t.m.id],
+        });
+        await t.check(true);
+        expect(await t.seen()).toMatchObject({ overall: "maintenance" });
+        await crudOf(t.a, "maintenance").update(made.id, { active: false });
+        expect(await t.seen()).toMatchObject({ overall: "nodata", maintenance: [] });
+    });
+
+    it("leaves a failure outside a window to the retries, and one that follows something else to its first check", async () => {
+        const t = await setUp();
+        const monitors = crudOf(t.a, "monitor");
+        await monitors.update(t.m.id, { retries: 2 });
+        await t.check(false);
+        await t.check(true);
+        expect((await t.seen()).overall).toBe("operational");
+
+        await t.plan();
+        await t.check(true);
+        expect((await t.seen()).overall).toBe("nodata");
+        // As an edit of the matchers or of the components does.
+        await t.x.db.update(monitorsTable).set({ lastCheckedAt: null });
+        expect((await t.seen()).overall).not.toBe("nodata");
     });
 
     it("lets a public window of the same monitor speak for itself", async () => {
