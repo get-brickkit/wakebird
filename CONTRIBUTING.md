@@ -31,6 +31,8 @@ One test file for each core runs at the same time, and at most eight. Each has a
 
 You see the output of failed tests only. For one file, `bun run test test/api.test.ts` does the same, and `bun test test/api.test.ts` prints everything. Flags such as `-t` go to `bun test`: `bun run test` takes files and folders only. `bun test` uses the database you name as it is, empties it and keeps it.
 
+CI runs each test file that a pull request adds or changes up to 10 times more, beside a busy loop for each core. That finds a test that only a calm machine passes. Do the same with `bun scripts/ci/repeat-tests.ts test/api.test.ts`. A test that counts steps or seconds is the usual reason: wait for the result instead.
+
 ### The executable
 
 The tests run the source, and a release is one trimmed executable. A feature that is missing only there passes every test, so CI also uses the image as people do. Do it yourself after a change to the build, to `patches/` or to a dependency:
