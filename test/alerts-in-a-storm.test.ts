@@ -216,12 +216,15 @@ describe("the pace of one channel", () => {
     it("waits longer each time, a minute at most after a failure, and forgets it after a success", () => {
         for (const [went, last] of [
             [{ limited: undefined }, [64, 128, 256, 300, 300]],
+            ["unsent", [60, 60, 60, 60, 60]],
             ["failed", [60, 60, 60, 60, 60]],
         ] as const) {
             const { at, pace, people } = paced();
             const waits = Array.from({ length: 11 }, () => {
                 expect(people()).toBeNull();
-                const { until } = pace.done("c", went);
+                const { until, again } = pace.done("c", went);
+                // Only one that may have the alert is asked less often with the same.
+                if (went !== "failed") expect(again).toBe(until);
                 const wait = until - at.now;
                 at.now = until + 10 * SECOND;
                 return wait / SECOND;
@@ -486,7 +489,7 @@ describe("a service that does not answer in time", () => {
             const send = Effect.flatMap(Effect.service(Notifier), (n) => n.send(target, notice));
             return (await Effect.runPromise(send.pipe(Effect.flip, Effect.provide(layer)))).told;
         };
-        expect(await Promise.all([told(true), told(false)])).toEqual(["maybe", undefined]);
+        expect(await Promise.all([told(true), told(false)])).toEqual(["maybe", "no"]);
     }, 20_000);
 
     it("has it maybe also when the time of its whole channel is over first", async () => {
@@ -496,7 +499,7 @@ describe("a service that does not answer in time", () => {
                 return Effect.never;
             }).pipe(Effect.flip, Effect.runPromise);
         expect((await late(true)).told).toBe("maybe");
-        expect((await late(false)).told).toBeUndefined();
+        expect((await late(false)).told).toBe("no");
     });
 
     it("has it maybe when it hangs up without an answer, and not when nobody listens", async () => {
@@ -505,7 +508,7 @@ describe("a service that does not answer in time", () => {
         const { port } = server.address() as AddressInfo;
         expect((await failureAt(port)).told).toBe("closed");
         await new Promise((closed) => server.close(closed));
-        expect((await failureAt(port)).told).toBeUndefined();
+        expect((await failureAt(port)).told).toBe("no");
     });
 
     it("is told from one that nobody listens on", async () => {

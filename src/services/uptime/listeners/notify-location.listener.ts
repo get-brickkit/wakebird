@@ -165,7 +165,8 @@ export const notifyLocation = uptime.listener({
                                 trouble = latest;
                                 // As with alerts: a channel that fails uses up one try, and a refusal none.
                                 if (typeof went === "object") counts = false;
-                                if (went === "failed") counts = pace.uses(channel.id, row.id);
+                                if (went === "failed" || went === "unsent")
+                                    counts = pace.uses(channel.id, row.id);
                                 dead =
                                     (counts && delivery.attempt >= ALERT_ATTEMPTS) ||
                                     (latest.giveUpBefore !== null && p.at <= latest.giveUpBefore);

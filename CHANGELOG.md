@@ -16,7 +16,8 @@ A webhook that opened your ticket and then answered with an error (HTTP 5xx) loo
 alert again. And again. Up to 66 times in an hour, and you closed 66 tickets.
 
 Now an alert that the service was sent already comes back after 1 second, then 2, 4 and so on, up to 5 minutes apart:
-about 20 times in an hour. An alert that it has not been sent yet still asks within a minute.
+about 20 times in an hour. An alert that it has not been sent yet still asks within a minute, and a service that cannot
+be reached at all is still asked every minute.
 
 The price: when such a service works again and no new alert comes, the ones that wait can reach it up to 5 minutes later,
 and not one.

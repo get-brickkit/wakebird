@@ -27,9 +27,9 @@ export class NotifyFailed extends Data.TaggedError("NotifyFailed")<{
     readonly broken?: boolean;
     /**
      * Another try may repeat the alert. "maybe": it was sent, and no answer came in time. "closed": it was sent, and the
-     * connection ended without an answer. "some": an Apprise configuration told only some of its services.
+     * connection ended without an answer. "some": an Apprise configuration told only some of its services. "no": the request never left, so this try repeats nothing.
      */
-    readonly told?: "some" | "maybe" | "closed";
+    readonly told?: "some" | "maybe" | "closed" | "no";
 }> {
     // What Brick stores in the outbox and writes to the log.
     override get message() {
@@ -489,7 +489,7 @@ const post = (net: Net, request: Requester, out: Outgoing, onSent?: () => void) 
                     typeof code === "string"
                         ? `the request failed (${code})`
                         : "the request failed",
-                told: sent ? "closed" : undefined,
+                told: sent ? "closed" : "no",
             });
         },
     }).pipe(
@@ -498,7 +498,7 @@ const post = (net: Net, request: Requester, out: Outgoing, onSent?: () => void) 
             Effect.fail(
                 new NotifyFailed({
                     reason: `timed out after ${Math.round(limit / 1000)}s`,
-                    told: sent ? "maybe" : undefined,
+                    told: sent ? "maybe" : "no",
                 }),
             ),
         ),
@@ -518,7 +518,7 @@ export const within = (
         Effect.fail(
             new NotifyFailed({
                 reason: `no answer in the ${APPRISE_LIMIT_MS / 1000}s the channel has`,
-                told: sent ? "maybe" : undefined,
+                told: sent ? "maybe" : "no",
             }),
         ),
     );

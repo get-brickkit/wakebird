@@ -62,10 +62,12 @@ export const GIVE_UP_MS = 60 * 60_000;
 /**
  * `rejected`: the service takes no such message, which says nothing about the next one. `partly`: of the Apprise URLs,
  * only some that fail were left. `slow` and `closed`: it has the alert maybe, and gave no answer in time or hung up.
+ * `unsent`: it could not be reached.
  */
 export type Went =
     | "sent"
     | "failed"
+    | "unsent"
     | "rejected"
     | "partly"
     | "slow"
