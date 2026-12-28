@@ -31,6 +31,13 @@ export function isDue(m: Schedulable, now: number): boolean {
     return now - m.lastCheckedAt >= wait;
 }
 
+/**
+ * A last check over a day ahead of the clock is no check that happened. The sample data writes one: such a monitor is
+ * never checked by itself. "Check now" and a push work on it as on any other, and leave the date in place.
+ */
+export const isHeld = (m: { lastCheckedAt: number | null }, now: number): boolean =>
+    m.lastCheckedAt !== null && m.lastCheckedAt - now > DAY_MS;
+
 export function pushOverdue(
     m: { paused: boolean; intervalSec: number; lastCheckedAt: number | null; createdAt: number },
     now: number,
