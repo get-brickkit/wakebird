@@ -527,7 +527,7 @@ The server sends each status page with a \`Content-Security-Policy\` header. The
 - An open page keeps the policy it came with. After a logo or header image moves to another host, or appears by a change of theme, visitors see it when they reload. Think of a screen on the wall.
 - You can still embed the page in a frame on any site.
 
-The editor's preview does not have this header, so look at the public page after you change an image. The header is sent where the built page is served by Wakebird itself, not in the development server.
+The editor's preview shows an image from any https address, because the server does not know the logo of a page that is not saved yet. So it can show one that visitors do not see, such as a logo that redirects: look at the public page after you change an image. The header is sent where the built page is served by Wakebird itself, not in the development server.
 
 ### Hide from search engines
 
@@ -1215,6 +1215,14 @@ The check runs when a monitor or channel is saved, so the form can say what is w
 Set \`UPTIME_ALLOW_PRIVATE_TARGETS=1\` to monitor your own network. Never set it on a server strangers can sign up to.
 
 The server does not limit which ports a monitor may probe on public hosts, and the checks come from your server's address. Put it behind egress rules that suit where it runs.
+
+## What the browser may load
+
+The dashboard, sign-in, the docs and the editor's preview are sent with a \`Content-Security-Policy\` header, an extra layer of protection behind everything above. Scripts and requests go to this server only, and no inline script runs. Styles and fonts may also come from Google Fonts.
+
+No other page can show the dashboard in a frame, not even one on your own server. A status page can still be [embedded anywhere](/docs/status-pages#what-a-page-may-load), and its own list is there.
+
+If your proxy hides the original \`Host\` and a status page has a custom domain, the server cannot tell the root of that domain from the dashboard's, so it leaves out the rule about frames there. If the proxy sends the host of \`BASE_URL\` instead, the rule stays, and the page cannot be embedded at its own domain, only at \`/status/<slug>\`. [Pass the original \`Host\` header](/docs/configuration#behind-a-proxy) to avoid both.
 
 ## Limits and secrets
 

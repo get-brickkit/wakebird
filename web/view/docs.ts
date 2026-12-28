@@ -1,6 +1,6 @@
 import type { Html } from "foldkit/html";
 import { DOCS, docBySlug } from "../docs";
-import { renderMarkdown } from "../markdown";
+import { renderPage } from "../markdown";
 import type { Model } from "../model";
 import { page } from "./guides";
 import { notFound } from "./site";
@@ -89,6 +89,6 @@ export const doc = (h: H, model: Model, slug: string): Html => {
                 h.p([h.Class("lede")], [d.summary]),
             ],
         ),
-        h.article([h.Class("prose guide-prose"), h.InnerHTML(renderMarkdown(d.md))], []),
+        h.article([h.Class("prose guide-prose"), h.InnerHTML(renderPage(d.md))], []),
     ]);
 };

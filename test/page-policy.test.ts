@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { Option } from "effect";
 import { Html } from "foldkit";
-import { pagePolicy } from "../src/page-policy";
+import { appPolicy, pagePolicy } from "../src/page-policy";
 import { statusPages } from "../src/schema";
 import {
     AppRoute,
@@ -21,6 +21,7 @@ import {
 import { ditherSheet } from "../web/dither";
 import type { PublicPage } from "../web/schemas";
 import { DEFAULT_LOOK, DESIGN_IDS } from "../web/shared/designs";
+import { PAGE_POLICY_MARK } from "../web/nonce";
 import { arrived, sendOn } from "../web/send-on";
 import { DOCS } from "../web/docs";
 import { textField } from "../web/view/ui";
@@ -50,6 +51,7 @@ const allows = (policy: string, directive: string, address: string, nonce = ""):
     return sources.some((source) => {
         if (source === "'self'") return url.origin === self;
         if (source === "data:") return url.protocol === "data:";
+        if (source === "https:") return url.protocol === "https:";
         if (!source.startsWith("https://")) return false;
         const allowed = new URL(source);
         return (
@@ -137,6 +139,7 @@ const staticDir = () => {
 const policyOf = async (response: Response) => {
     const policy = response.headers.get("content-security-policy") ?? "";
     const html = await response.text();
+    expect(html).toContain(PAGE_POLICY_MARK);
     expect(directives(policy).get("default-src")).toEqual(["'none'"]);
     expect(directives(policy).get("script-src")).toEqual(["'self'"]);
     expect(policy).not.toContain("unsafe");
@@ -279,10 +282,44 @@ describeDatabase("the header", () => {
                 "'self'",
                 "data:",
             ]);
-        for (const path of ["/", "/signin", "/status-pages/acme", "/status/a/b"]) {
-            const other = await x.send(path, "GET");
-            await expectStatus(other, 200);
-            expect(other.headers.get("content-security-policy")).toBeNull();
+    });
+
+    it("is not on another page of the app, which has one of its own", async () => {
+        const x = await open({ staticDir: staticDir() });
+        const nonces = new Set<string>();
+        const policyAt = async (path: string) => {
+            const response = await x.send(path, "GET");
+            await expectStatus(response, 200);
+            const policy = response.headers.get("content-security-policy")!;
+            const html = await response.text();
+            const nonce = /<meta property="csp-nonce" nonce="([^"]+)"/.exec(html)![1]!;
+            nonces.add(nonce);
+            expect(html).not.toContain(PAGE_POLICY_MARK);
+            expect(directives(policy).get("script-src")).toEqual(["'self'"]);
+            expect(policy).not.toContain("unsafe");
+            expect(allows(policy, "style-src", "inline", nonce)).toBe(true);
+            expect(refused(policy, inHtml(html))).toEqual([]);
+            return directives(policy);
+        };
+        const paths = [
+            "/",
+            "/index.html",
+            "/signin",
+            "/docs/mcp",
+            "/status-pages/acme",
+            "/status/a/b",
+        ];
+        for (const path of paths) {
+            const policy = await policyAt(path);
+            expect(policy.get("frame-ancestors")).toEqual(["'none'"]);
+            expect(policy.get("img-src")).toEqual(["'self'", "data:"]);
+        }
+        expect(nonces.size).toBe(paths.length);
+        for (const path of ["/preview", "/preview/", "//preview"]) {
+            const policy = await policyAt(path);
+            expect(policy.get("frame-ancestors")).toEqual(["'self'"]);
+            // The logo of a page that is not saved yet.
+            expect(policy.get("img-src")).toEqual(["'self'", "data:", "https:"]);
         }
     });
 
@@ -296,10 +333,19 @@ describeDatabase("the header", () => {
                 .update(statusPages)
                 .set({ domain: "status.acme.test", domainVerifiedAt })
                 .where(eq(statusPages.id, page.id));
+        const framing = async (host: string) =>
+            directives(
+                (await x.app.handle(new Request(`http://${host}/`))).headers.get(
+                    "content-security-policy",
+                )!,
+            ).get("frame-ancestors");
         await set(null);
-        expect((await root()).headers.get("content-security-policy")).toBeNull();
+        expect(await framing("status.acme.test")).toEqual(["'none'"]);
         await set(1);
         expect(imagesIn((await policyOf(await root())).policy)).toContain("https://logos.test");
+        // A proxy that hides the domain: the page may still be embedded. The app's own address may not.
+        expect(await framing("app")).toBeUndefined();
+        expect(await framing("localhost")).toEqual(["'none'"]);
     });
 
     it("allows all that a page loads, in every theme", async () => {
@@ -355,11 +401,36 @@ describeDatabase("the header", () => {
                         Html.inertHtml as never,
                     ).body,
                 );
+            const linksInPlace = (shown: PublicPage) => {
+                const found: string[] = [];
+                const walk = (node: any) => {
+                    const at = { ...node?.data?.props, ...node?.data?.attrs };
+                    const leaves = at.href && !/^#|\/rss$/.test(at.href);
+                    if (leaves && at.target !== "_blank") found.push(at.href);
+                    for (const child of node?.children ?? []) walk(child);
+                };
+                walk(
+                    view(
+                        {
+                            ...emptyModel(AppRoute.Status({ slug: "acme" }), 1e12),
+                            publicState: "ready",
+                            publicPage: { ...shown, look: { ...DEFAULT_LOOK, design } },
+                        },
+                        Html.inertHtml as never,
+                    ).body,
+                );
+                return found;
+            };
             const loads = [...drawn(page), ...drawn({ ...page, locked: true })];
             expect(loads.filter((l) => l.address === LOGO)).toHaveLength(2);
             expect(loads.filter((l) => l.address === "inline")).toHaveLength(2);
             expect(loads.filter((l) => l.address === "/a.png")).toHaveLength(2);
             expect(refused(policy, loads)).toEqual([]);
+            // The page may be embedded, and the app refuses to be shown in that frame.
+            expect(linksInPlace(page)).toEqual([]);
+            // The editor's preview draws the same page, and one whose logo is not saved.
+            const unsaved = drawn({ ...page, logoUrl: "https://unsaved.test/a.png" });
+            expect(refused(appPolicy(nonce, "preview"), [...loads, ...unsaved])).toEqual([]);
             // The same check finds a load that the policy does not allow.
             const more = drawn({ ...page, logoUrl: "https://other.test/a.png" });
             expect(refused(policy, more)).toMatchObject([{ address: "https://other.test/a.png" }]);
@@ -423,6 +494,40 @@ describe("a custom domain that the server did not see", () => {
         expect(model.route._tag).toBe("Home");
         expect(commands).toMatchObject([{ name: "SendOn", args: { slug: "acme" } }]);
         expect(loaded(true).model.route).toMatchObject({ _tag: "Status", slug: "acme" });
+    });
+
+    const change = (model: ModelType, pathname: string, hash?: string) =>
+        update(model, {
+            _tag: "ChangedUrl",
+            url: { pathname, search: Option.none(), hash: Option.fromNullishOr(hash) },
+        } as never);
+    const names = (result: { commands?: readonly unknown[] }) =>
+        (result.commands ?? []).map((c) => (c as { name: string }).name);
+
+    it("stays on the status page when only the end of the address changes, back and forward too", () => {
+        const open = { ...loaded(true).model, publicState: "ready" as const };
+        let at: ModelType = { ...open, publicPage: { title: "Acme" } as PublicPage };
+        for (const hash of ["main", undefined, "main"]) {
+            const result = change(at, "/", hash);
+            at = result.model;
+            expect(at.route).toMatchObject({ _tag: "Status", slug: "acme" });
+            // The page is there already: it is not asked for again, and nothing flashes.
+            expect([at.publicState, at.publicPage?.title]).toEqual(["ready", "Acme"]);
+            expect(names(result)).toEqual(hash ? ["ScrollTo"] : []);
+        }
+        const direct = { ...at, route: AppRoute.Status({ slug: "acme" }) };
+        expect(change(direct, "/status/acme", "main").model.publicState).toBe("ready");
+        expect(names(change(direct, "/status/other"))).toEqual(["LoadPublic"]);
+    });
+
+    it("is never drawn in a document that has not its policy", () => {
+        const waiting = loaded(false).model;
+        expect(change(waiting, "/", "main").model.route._tag).toBe("Home");
+        const failed = update(waiting, Message.FailedSendOn()).model;
+        expect(change(failed, "/", "main").model.route._tag).toBe("Unshown");
+        const docs = change({ ...waiting, route: AppRoute.Docs() }, "/");
+        expect(docs.model.route._tag).toBe("Docs");
+        expect(docs.commands).toMatchObject([{ name: "SendOn", args: { slug: "acme" } }]);
     });
 
     it("shows what the owner can do when it could not be sent on, and asks for no page", () => {

@@ -8,6 +8,8 @@ wakebird.dev/changelog is made from this file, without the unreleased text.
 
 ## Unreleased
 
+**Links now land where they point, and the dashboard has stopped posing for other people's frames.**
+
 ### 🕵️ See who has your keys, and take them back
 
 You let an agent use your account once, for five minutes, in spring. It is still here. Until now the app did not say
@@ -21,6 +23,35 @@ and since when. **Sign out** shows it the door:
 - **API keys stay.** An agent that uses a key is not in the list. Revoke the key under Settings, API keys.
 
 An agent picks its own name, so a name proves nothing. If you do not know an agent in the list, sign it out.
+
+### 🦘 "Skip to content" skipped the whole page
+
+On a status page with its own domain, "Skip to content" is the first thing a keyboard or a screen reader meets. It
+skipped so well that the status page was gone, and our front page stood there instead.
+
+Now it goes to the content and stays on your page. Back and forward stay there too, and the page does not load again.
+
+### 📌 A link to a section opens that section
+
+Links such as "Themes" in the docs opened the right page, at the very top, and wished you luck. Now each section of the
+docs and the guides has an address of its own, and a link opens it there.
+
+### 🛡️ A guest list for the rest of the house
+
+Your public status pages already tell the browser what it may load. Now the dashboard, sign-in, the docs and the editor's
+preview do too, with a `Content-Security-Policy` header. It is an extra layer of protection: scripts come from your own
+server only, and no other site can show your dashboard in a frame.
+
+- **A script that your proxy adds to these pages no longer runs**, such as an analytics snippet.
+- **The editor's preview shows a logo from any https address,** also one that visitors will not see because it redirects
+  to another host. Look at the public page after you change it.
+
+### Before you upgrade
+
+- **Do you show the dashboard in a frame,** such as in Home Assistant or on a start page? That stops working. Link to it,
+  or embed a status page: those still work in a frame on any site.
+- **Do you embed a status page at its own domain,** and does your proxy send Wakebird's own host name instead of that
+  domain? Then embed `/status/<slug>`, or let the proxy pass the original `Host` header.
 
 ## 0.2.5 (2026-12-28)
 

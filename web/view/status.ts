@@ -285,7 +285,11 @@ export const ready = (
 
 const credit = (h: H, model: Model): (Html | string)[] => [
     " Powered by ",
-    h.a([h.Href(model.instance?.appUrl ?? "/")], ["Wakebird"]),
+    // In a new tab: the page may be embedded in another site, and the app cannot be shown in that frame.
+    h.a(
+        [h.Href(model.instance?.appUrl ?? "/"), h.Target("_blank"), h.Rel("noopener noreferrer")],
+        ["Wakebird"],
+    ),
     ", built on ",
     h.a(
         [h.Href("https://brickkit.dev"), h.Target("_blank"), h.Rel("noopener noreferrer")],

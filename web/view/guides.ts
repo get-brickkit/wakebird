@@ -1,6 +1,6 @@
 import type { Html } from "foldkit/html";
 import { GUIDES, guideBySlug, guideMarkdown } from "../guides";
-import { renderMarkdown } from "../markdown";
+import { renderPage } from "../markdown";
 import { SESSION, type Model } from "../model";
 import { DEPLOYS, deployBySlug } from "../deploy";
 import { SELF_HOST_MD } from "../self-hosting";
@@ -17,7 +17,7 @@ export const band = (h: H, content: readonly Html[]): Html =>
     h.section([h.Class("guide-band")], [h.div([h.Class("guide-inner")], content)]);
 
 const body = (h: H, markdown: string): Html =>
-    band(h, [h.article([h.Class("prose guide-prose"), h.InnerHTML(renderMarkdown(markdown))], [])]);
+    band(h, [h.article([h.Class("prose guide-prose"), h.InnerHTML(renderPage(markdown))], [])]);
 
 const indexCard = (h: H, href: string, title: string, summary: string): Html =>
     h.li(
