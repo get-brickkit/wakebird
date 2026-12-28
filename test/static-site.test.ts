@@ -16,7 +16,7 @@ import {
 } from "../web/app";
 import { DOCS } from "../web/docs";
 import { KEEP_EARLY_CLICKS, replayEarlyClicks } from "../web/early-clicks";
-import { STATIC_SITE_MARK, onStaticSite } from "../web/static-site";
+import { ANALYTICS, STATIC_SITE_MARK, onStaticSite } from "../web/static-site";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -187,6 +187,7 @@ describe("a click before the app runs", () => {
 describe("the files of the static site", () => {
     let files: Map<string, string>;
     let redirects: string;
+    let headers: string;
     beforeAll(async () => {
         const dir = await mkdtemp(join(tmpdir(), "site-"));
         try {
@@ -197,6 +198,7 @@ describe("the files of the static site", () => {
             const dist = join(dir, "dist");
             files = new Map();
             redirects = await Bun.file(join(dist, "_redirects")).text();
+            headers = await Bun.file(join(dist, "_headers")).text();
             for await (const path of new Bun.Glob("**/*.html").scan(dist))
                 files.set(path, await Bun.file(join(dist, path)).text());
         } finally {
@@ -224,6 +226,31 @@ describe("the files of the static site", () => {
             expect(html).toContain(KEEP_EARLY_CLICKS);
             expect(html).not.toContain("Loading…");
         }
+    });
+
+    it("come with a policy that allows each inline script and style they have", () => {
+        const [, policy] = /^\/\*\n  Content-Security-Policy: ([^\n]{1,1900})\n$/.exec(headers)!;
+        const directives = new Map(
+            policy!.split("; ").map((d) => [d.split(" ")[0], d.split(" ").slice(1)]),
+        );
+        const hash = (text: string) =>
+            `'sha256-${new Bun.CryptoHasher("sha256").update(text).digest("base64")}'`;
+        let inline = 0;
+        for (const html of files.values()) {
+            for (const [, tag, attributes, text] of html.matchAll(
+                /<(script|style)\b([^>]*)>([\s\S]*?)<\/\1>/g,
+            )) {
+                if (attributes!.includes("src=")) continue;
+                inline++;
+                expect(directives.get(`${tag}-src`)).toContain(hash(text!));
+            }
+            expect(html).not.toMatch(/<[a-z][^>]* on[a-z]+="/);
+        }
+        expect(inline).toBeGreaterThan(20);
+        expect(directives.get("script-src")!.join(" ")).not.toContain("unsafe");
+        for (const name of ["script-src", "connect-src"])
+            expect(directives.get(name)).toContain(new URL(ANALYTICS).origin);
+        expect(directives.get("frame-ancestors")).toEqual(["'none'"]);
     });
 
     it("leave a page that depends on its address or on the time to the app", () => {

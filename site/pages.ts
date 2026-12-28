@@ -3,6 +3,7 @@
 // that file too, so its text is there before the app has loaded. The app then takes over the same elements.
 import { Effect } from "effect";
 import { injectIntoTemplate, renderToString } from "foldkit/experimental/server";
+import { sitePolicy } from "../src/page-policy";
 import { rssFeed } from "../src/pages";
 import { initStaticSite, view } from "../web/app";
 import { RELEASES } from "../web/changelog";
@@ -13,7 +14,7 @@ import { KEEP_EARLY_CLICKS } from "../web/early-clicks";
 import { GUIDES } from "../web/guides";
 import { renderMarkdown } from "../web/markdown";
 import { CHANNEL_KINDS } from "../web/shared/channel-kinds";
-import { DRAWN_BY, STATIC_SITE_MARK } from "../web/static-site";
+import { ANALYTICS, DRAWN_BY, STATIC_SITE_MARK } from "../web/static-site";
 
 const ORIGIN = "https://wakebird.dev";
 const FEED = "/changelog.xml";
@@ -76,7 +77,8 @@ const swap = (html: string, from: RegExp, to: string) => {
 
 /** Its times depend on when and where it is read, so the browser draws it. */
 const NOT_DRAWN = "/demo";
-const DRAWN_HEAD = `<style id="dither-sheet">${ditherSheet()}</style>
+const DITHER = ditherSheet();
+const DRAWN_HEAD = `<style id="dither-sheet">${DITHER}</style>
     ${KEEP_EARLY_CLICKS}
   </head>`;
 
@@ -94,6 +96,15 @@ const draw = async (html: string, path: string, title: string) => {
 // Cloudflare sends this for an address that has no file. The app draws it, because the page depends on the address.
 await Bun.write("dist/404.html", swap(shell, /<\/head>/, `${STATIC_SITE_MARK}\n  </head>`));
 await Bun.write("dist/_redirects", "/home / 301\n");
+// Cloudflare adds these to every file it serves.
+await Bun.write(
+    "dist/_headers",
+    `/*\n  Content-Security-Policy: ${sitePolicy({
+        scripts: [KEEP_EARLY_CLICKS.replace(/<\/?script>/g, "")],
+        styles: [DITHER],
+        analytics: new URL(ANALYTICS).origin,
+    })}\n`,
+);
 
 for (const { path, title, description } of pages) {
     const t = Bun.escapeHTML(title);

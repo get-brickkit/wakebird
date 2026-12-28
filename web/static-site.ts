@@ -49,3 +49,6 @@ export const staticRoute = (url: Url): AppRoute => {
     const route = urlToRoute(url);
     return PUBLIC.has(route._tag) ? route : AppRoute.NoServer();
 };
+
+/** Counts the visits of wakebird.dev, and only there. It answers to the host it came from. */
+export const ANALYTICS = "https://unami.rega.run/script.js";
