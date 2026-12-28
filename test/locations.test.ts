@@ -1844,6 +1844,19 @@ suite("a location that stops calling", () => {
         }
     });
 
+    it("shows a mail that failed for 2 minutes, long before its last try", async () => {
+        const { x, fra, failure } = await mailing(() => no(), { dispatch: { timer: false } });
+        await fra.call();
+        await x.sweep(later());
+        await x.app.events!.drain();
+        expect(await failure()).toBeNull();
+        await x.db.update(outbox).set({
+            payload: sql`${outbox.payload} || ${JSON.stringify({ at: Date.now() - 130_000 })}::jsonb`,
+        });
+        await x.next();
+        expect(await failure()).toMatchObject({ reason: "refused" });
+    });
+
     it("spreads the 8 tries of the owners' mail over an hour", async () => {
         const waits: number[] = [];
         const { x, fra, box } = await mailing(() => no(), { dispatch: { timer: false } });

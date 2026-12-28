@@ -20,7 +20,7 @@ import {
     setOwnerMailPartly,
     type Part,
 } from "../../../last-failure";
-import type { Trouble } from "../../../pace";
+import { SHOW_AFTER_MS, type Trouble } from "../../../pace";
 import {
     backoff,
     mailBackoff,
@@ -198,6 +198,7 @@ export const notifyLocation = uptime.listener({
             const mailer = yield* Mailer;
             const smtp = yield* Smtp;
             const configured = yield* q(() => smtp.configured());
+            const waitedMs = (yield* Clock.currentTimeMillis) - p.at;
             const got = (result: Part["result"]) => result === "sent" || result === "skipped";
             let partly = false;
             const keyOf = (owner: { id: string }) => `${delivery.deliveryId}:${owner.id}`;
@@ -233,6 +234,8 @@ export const notifyLocation = uptime.listener({
                         },
                     ),
                 ),
+                // The last try is an hour away.
+                () => (delivery.attempt >= ALERT_ATTEMPTS || waitedMs >= SHOW_AFTER_MS ? "" : null),
             );
             if (partly && parts.some((part) => part.result === "refused"))
                 yield* setOwnerMailPartly(db, location);

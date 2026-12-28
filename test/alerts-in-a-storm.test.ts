@@ -1089,7 +1089,7 @@ describeDatabase("alerts in a storm", () => {
         const copies = new Map<string, number>();
         const minutes: number[] = [];
         s.services.mail!.answer = (notice) => {
-            const about = notice.monitor?.id ?? "many";
+            const about = notice.monitor?.id ?? notice.many!;
             copies.set(about, (copies.get(about) ?? 0) + 1);
             minutes.push(now / 60_000);
             return now >= until * 60_000
@@ -1133,7 +1133,7 @@ describeDatabase("alerts in a storm", () => {
         const { s, copies, states } = await mailed(30, Infinity);
         expect(states).toEqual(["dead 8"]);
         expect(copies.size).toBeGreaterThan(1);
-        for (const [about, count] of copies) if (about !== "many") expect(count).toBeLessThan(9);
+        for (const count of copies.values()) expect(count).toBeLessThan(9);
         expect(s.services.mail!.sent).toEqual([]);
     }, 30_000);
 

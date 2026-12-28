@@ -64,6 +64,7 @@ the log says what happened. A push monitor gets a whole interval to call before 
 by less than a minute, as between two servers, change nothing.
 
 - **An alert that was waiting to be sent again at that moment** still waits for its time in the future.
+- **A location that went silent while the clock was wrong** is reported as offline only when that time has come.
 - **Checks from the wrong time stay in the charts** and in the history until they are a week old.
 
 ### 🐘 The elephant left the room, and the log wrote a novel about it
