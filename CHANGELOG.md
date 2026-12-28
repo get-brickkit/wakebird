@@ -8,8 +8,9 @@ wakebird.dev/changelog is made from this file, without the unreleased text.
 
 ## Unreleased
 
-**Wakebird learned to keep a secret and when to stop knocking, links now land where they point, and the dashboard has
-stopped posing for other people's frames.**
+## 0.3.0 (2026-12-29)
+
+**Wakebird learned to keep a secret, to show guests the door, and to stop knocking when somebody has already opened.**
 
 ### 🕵️ See who has your keys, and take them back
 
@@ -24,6 +25,94 @@ and since when. **Sign out** shows it the door:
 - **API keys stay.** An agent that uses a key is not in the list. Revoke the key under Settings, API keys.
 
 An agent picks its own name, so a name proves nothing. If you do not know an agent in the list, sign it out.
+
+### 🤫 Maintenance that is nobody's business
+
+Every maintenance window went up on your status page with its title and times, so "Replace the stolen firewall" was
+news for everybody. The other choice was no window, and an alert at 3 in the morning.
+
+Now a window has the setting **Show on status pages**. Set it to No, and the window is private: your monitors stay
+quiet, your team sees the window everywhere, marked as private, and visitors see no title, no times and no word of
+maintenance. That goes for the page, your own domain, the feed, badges and mails to subscribers. Your existing windows
+stay public. You can switch a window in its menu in Maintenance, and the API knows it as `showOnStatusPages`.
+
+- **What visitors see of a monitor in a private window:** what the last check saw. If it answers, it is "Operational".
+  If it fails, it is "Unknown", which gives no reason and does not count as down. An outage that was already on the page
+  when the window began stays there until a check succeeds. If the monitor fails again in the same window, that outage
+  is back, with the time when it first began.
+- **It is one setting for the window,** not one for each status page.
+- **The API and MCP answers for your team have private windows too,** with `showOnStatusPages` false. If you show those
+  answers to others, leave these windows out.
+
+### 🚨 Alerts that could get lost in a big outage
+
+When many monitors went down at once and a service failed for some of the alerts while it took the others, an unlucky
+alert could use up its 8 tries within seconds and was given up. This could happen in earlier versions.
+
+Now such an alert is tried for an hour, whatever happens to the others. The hour starts again when Wakebird starts, so a
+long power cut does not use it up. Only an alert that the service refuses for its content (HTTP 400, 413 or 422) is
+still given up after 8 tries, and so is one that a service takes without ever answering.
+
+The price: when a service fails half of the time, the last alert of a big outage comes later. In our test with 100
+monitors down it took 164 seconds, and 45 in 0.2.5.
+
+### 🚪 Knock, knock. Knock, knock. Knock, knock.
+
+A webhook that opened your ticket and then answered with an error looked broken, so Wakebird sent the same alert again.
+And again. Up to 66 times in an hour, and you closed 66 tickets.
+
+Now an alert that the service was sent already comes back after 1 second, then 2, 4 and so on, up to 5 minutes apart:
+about 20 times in an hour. That goes for every answer that is an error, such as HTTP 403 or 500, and for a service that
+closes the connection without an answer. After "too many messages" (HTTP 429), Wakebird waits as before.
+
+- **When the service works again, an alert can come up to 5 minutes after that.** Before, it was one minute.
+- An alert that the service has not been sent yet still asks within a minute, and when it gets through, the others follow.
+- A service that cannot be reached at all is still asked every minute.
+- An alert is still given up after an hour of this, and the channel shows it.
+
+### 🛟 "Import now" survives a fall
+
+If the database went away in the middle of **Import now**, the import went on without it: a list of errors, half of
+your monitors, and a preview that was gone. Uploading the file again made the push monitors and pages a second time.
+
+Now the import stops, says how much it created, and keeps the preview for 30 minutes, as long as the server keeps
+running. With `REDIS_URL` it survives a restart too. Press **Import now** again, and it goes on where it stopped and
+creates nothing twice. What you deleted in the meantime stays deleted, and the report says so. Pressing it twice in a
+row does not run it twice either. An agent that imports with `import_config` cannot go on yet: its report says what was
+created, and the one thing it stopped at may be there too.
+
+### 🐘 A second import has a better memory
+
+Import the same file twice, and Wakebird met some old friends as if for the first time:
+
+- **A page that had to move.** If its address was taken, the next import did not know the page again, and made its public
+  maintenance windows private. Now it does, as long as the page shows nothing that the one in the file does not.
+- **A monitor you renamed,** or one with public maintenance, lost its line on the next imported page, even when the page
+  from the first import shows both. Now it keeps the line, unless that page has a password. Any other line that is left
+  out says what to do about it.
+
+### 🧳 Secret windows come along when you move in
+
+A maintenance window from Uptime Kuma or Checkmate that was not public stayed behind, and your monitors alerted during
+the work. Now it comes along with Show on status pages off, and the preview names it. A window that no page showed
+is private too, even if its monitors are on no page yet. If Uptime Kuma showed a window on some of the pages with its
+monitors but not on all, it is on none of them here, until you switch it on.
+
+### 🔬 The import reads the small print
+
+- **Gatus: two limits on one endpoint.** Of `[RESPONSE_TIME] < 100` and `[RESPONSE_TIME] < 900`, the last one won. Now
+  the stricter one does, as in Gatus. The same goes for `[CERTIFICATE_EXPIRATION]`.
+- **Gatus: a `*` inside `any()`** left the whole monitor out. It is now the plain character that Gatus takes it for. A
+  `${...}` placeholder in the name of a DNS query is named in the warnings.
+- **Uptime Kuma: upside down monitors.** `<= 5` became `< 6`, so an upside down monitor reported 5.5 as down. The
+  comparison is now exact. If what it compares with is too long for Wakebird, the monitor is left out by name: without
+  the comparison, it would call every good answer an outage.
+- **Fewer warnings about nothing.** A window or a page that is left out has no more advice about its days or its logo,
+  and a window that is over, switched off or has no days is not said to let alerts through.
+- **Days are days.** Ten monitors with 90 days each were "900 days of history" in the preview. They are 90.
+
+An exact DNS value in Gatus, such as `[BODY] == 1.1.1.1`, is still only looked for in the answer, so `1.1.1.10` passes
+too. The preview says so.
 
 ### 🦘 "Skip to content" skipped the whole page
 
@@ -47,28 +136,13 @@ server only, and no other site can show your dashboard in a frame.
 - **The editor's preview shows a logo from any https address,** also one that visitors will not see because it redirects
   to another host. Look at the public page after you change it.
 
-### 🤫 Maintenance that is nobody's business
+### 🍽️ One word that weighed 2.9 MB
 
-Every maintenance window went up on your status page with its title and times, so "Replace the stolen firewall" was
-news for everybody. The other choice was no window, and an alert at 3 in the morning.
+Since 0.2.4 the program was 2.9 MB larger, and we did not know why. Now we do. An import note said "where you
+expect 1.1.1.1". The compiler saw the word "expect", took it for the test tool of the same name, and packed all of
+Bun's test runner, just in case. Your monitors never asked for it.
 
-Now a window has the setting **Show on status pages**. Set it to No, and the window is private: your monitors stay
-quiet, your team sees the window everywhere, marked as private, and visitors see no title, no times and no word of
-maintenance. That goes for the page, your own domain, the feed, badges and mails to subscribers. Your existing windows
-stay public. You can switch a window in its menu in Maintenance, and the API knows it as `showOnStatusPages`.
-
-- **What visitors see of a monitor in a private window:** what the last check saw. If it answers, it is "Operational".
-  If it fails, it is "Unknown", which gives no reason and does not count as down. An outage that was already on the page
-  when the window began stays there until a check succeeds. If the monitor fails again in the same window, that outage
-  is back, with the time when it first began.
-- **It is one setting for the window,** not one for each status page.
-- **The API and MCP answers for your team have private windows too,** with `showOnStatusPages` false. If you show those
-  answers to others, leave these windows out.
-
-### 🤷 "No data" is now "Unknown"
-
-When a provider's status page could not be read, your page said "No data". It now says "Unknown", the same word as
-above, and the page's headline says that the state of some systems is not known.
+It is out again and stays out, whatever our sentences say. The download is about 1.5 MB smaller.
 
 ### ⏱️ The minutes after maintenance
 
@@ -77,31 +151,10 @@ next check. So a monitor that failed was "Operational", and an outage that was o
 daily check. Now the last check in the window decides until the next one: "Operational" if it succeeded, "Unknown" if it
 failed, or still the outage if your page had one before the window. Badges and the feed follow.
 
-### 🧳 Secret windows come along when you move in
+### 🤷 "No data" is now "Unknown"
 
-A maintenance window from Uptime Kuma or Checkmate that was not public stayed behind, and your monitors alerted during
-the work. Now it comes along with Show on status pages off, and the preview names it. A window that no page showed
-is private too, even if its monitors are on no page yet. If Uptime Kuma showed a window on some of the pages with its
-monitors but not on all, it is on none of them here, until you switch it on.
-
-### 🚪 Knock, knock. Knock, knock. Knock, knock.
-
-A webhook that opened your ticket and then answered with an error looked broken, so Wakebird sent the same alert again.
-And again. Up to 66 times in an hour, and you closed 66 tickets.
-
-Now an alert that the service was sent already comes back after 1 second, then 2, 4 and so on, up to 5 minutes apart:
-about 20 times in an hour. That goes for every answer that is an error, such as HTTP 403 or 500, and for a service that
-closes the connection without an answer. After "too many messages" (HTTP 429), Wakebird waits as before.
-
-- **When the service works again, an alert can come up to 5 minutes after that.** Before, it was one minute.
-- An alert that the service has not been sent yet still asks within a minute, and when it gets through, the others follow.
-- A service that cannot be reached at all is still asked every minute.
-- An alert is still given up after an hour of this, and the channel shows it.
-
-**One alert no longer gets lost in the crowd.** When a service failed for some alerts and took the others, an unlucky
-alert could use up its 8 tries within seconds and was given up. Now it keeps its hour too, whatever the others do. Only
-an alert that the service refuses for its content (HTTP 400, 413 or 422) is still given up after 8 tries, and so is one
-that a service takes without ever answering.
+When a provider's status page could not be read, your page said "No data". It now says "Unknown", the same word as
+above, and the page's headline says that the state of some systems is not known.
 
 ### 🐌 Slow chat, short queue
 
@@ -117,52 +170,6 @@ mails". True, in the way that not every penguin can fly. Now it says that the ma
 
 The docs said that a service that never answers gets its 8 tries in about 4 minutes. We measured: about 4 minutes for
 one alert, and about 8 when 100 monitors go down at once. "Up" can come that much later. The docs now say so.
-
-### 🍽️ One word that weighed 2.9 MB
-
-Since 0.2.4 the program was 2.9 MB larger, and we did not know why. Now we do. An import note said "where you
-expect 1.1.1.1". The compiler saw the word "expect", took it for the test tool of the same name, and packed all of
-Bun's test runner, just in case. Your monitors never asked for it.
-
-It is out again and stays out, whatever our sentences say. The download is about 1.5 MB smaller.
-
-### 🛟 "Import now" survives a fall
-
-If the database went away in the middle of **Import now**, the import went on without it: a list of errors, half of
-your monitors, and a preview that was gone. Uploading the file again made the push monitors and pages a second time.
-
-Now the import stops, says how much it created, and keeps the preview for 30 minutes, as long as the server keeps
-running. With `REDIS_URL` it survives a restart too. Press **Import now** again, and it goes on where it stopped and creates nothing
-twice. What you deleted in the meantime stays deleted, and the report says so. Pressing it twice in a row does not run it twice either. An agent
-that imports with `import_config` cannot go on yet: its report says what was created, and the one thing it stopped at may
-be there too.
-
-### 🐘 A second import has a better memory
-
-Import the same file twice, and Wakebird met some old friends as if for the first time:
-
-- **A page that had to move.** If its address was taken, the next import did not know the page again, and made its public
-  maintenance windows private. Now it does, as long as the page shows nothing that the one in the file does not.
-- **A monitor you renamed,** or one with public maintenance, lost its line on the next imported page, even when the page
-  from the first import shows both. Now it keeps the line, unless that page has a password. Any other line that is left
-  out says what to do about it.
-
-### 🔬 The import reads the small print
-
-- **Gatus: two limits on one endpoint.** Of `[RESPONSE_TIME] < 100` and `[RESPONSE_TIME] < 900`, the last one won. Now
-  the stricter one does, as in Gatus. The same goes for `[CERTIFICATE_EXPIRATION]`.
-- **Gatus: a `*` inside `any()`** left the whole monitor out. It is now the plain character that Gatus takes it for. A
-  `${...}` placeholder in the name of a DNS query is named in the warnings.
-- **Uptime Kuma: upside down monitors.** `<= 5` became `< 6`, so an upside down monitor reported 5.5 as down. The
-  comparison is now exact. If what it compares with is too long for Wakebird, the monitor is left out by name: without
-  the comparison, it would call every good answer an outage.
-- **Fewer warnings about nothing.** A window or a page that is left out has no more advice about its days or its logo,
-  and a window that is over, switched off or has no days is not said to let alerts through.
-
-- **Days are days.** Ten monitors with 90 days each were "900 days of history" in the preview. They are 90.
-
-An exact DNS value in Gatus, such as `[BODY] == 1.1.1.1`, is still only looked for in the answer, so `1.1.1.10` passes
-too. The preview says so.
 
 ### Before you upgrade
 
