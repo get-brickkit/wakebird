@@ -1,6 +1,7 @@
 import { createServer, type AddressInfo, type Socket } from "node:net";
 import { afterAll, beforeAll, expect, it } from "bun:test";
 import postgres from "postgres";
+import { endLeftClaims } from "../src/left-claims";
 import { describeDatabase, prepareDatabase } from "./db";
 import {
     BUN,
@@ -305,6 +306,29 @@ describeDatabase("a server that stops, or is killed, during a check", () => {
         },
         LIMIT * 2,
     );
+});
+
+describeDatabase("the claims that a killed server left", () => {
+    it("stay when a pooler lends a session that a living server may use too", async () => {
+        const database = await prepareDatabase();
+        const claims = async (text: string) => {
+            const sql = postgres(database, { max: 1 });
+            try {
+                return await sql.unsafe(text);
+            } finally {
+                await sql.end();
+            }
+        };
+        await claims(`insert into brick_schedules (name, spec, slot, next_at, attempts, trigger, run_id, started_at, lease_until, runs)
+            values ('check-due', '', now(), now(), 1, 'schedule', 'r', now(), now() + interval '1 minute', '[]')`);
+        const held = async () =>
+            (await claims("select lease_until > now() as held from brick_schedules"))[0]!.held;
+        // A session that was there before this start wanted one.
+        await endLeftClaims(database, undefined, performance.now() + 60_000);
+        expect(await held()).toBe(true);
+        await endLeftClaims(database);
+        expect(await held()).toBe(false);
+    });
 });
 
 describeDatabase("a check location that stops during a check", () => {

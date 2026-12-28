@@ -16,11 +16,11 @@ const LOOK_MS = 100;
  */
 const MAY_HAVE_ARRIVED = "mail-subscriber";
 
-/** `alone`: this is the only session of this database user. Another one may belong to a server that is alive. */
-const alone = sql<boolean>`not exists (
+/** Whether `own` is the only session of this database user. Another one may belong to a server that is alive. */
+const aloneOn = (own: number) => sql<boolean>`(pg_backend_pid() = ${own}::int and not exists (
     select 1 from pg_stat_activity
-    where datname = current_database() and usename = current_user and pid <> pg_backend_pid()
-      and backend_type = 'client backend')`;
+    where datname = current_database() and usename = current_user and pid <> ${own}::int
+      and backend_type = 'client backend'))`;
 const heldSchedule = sql`run_id is not null and lease_until > now()`;
 const heldDelivery = sql`status = 'claimed' and listener <> ${MAY_HAVE_ARRIVED}`;
 /** Rounds in which this server still owes its own answer. The other locations go on without it. */
@@ -37,7 +37,11 @@ const heldRound = sql`exists (
  * stopped, keeps them. When in doubt, such as with another session of the same user or behind a pooler, the claims stay.
  * Runs before this server opens its own sessions.
  */
-export async function endLeftClaims(url: string, ssl?: DatabaseTls["ssl"]): Promise<void> {
+export async function endLeftClaims(
+    url: string,
+    ssl?: DatabaseTls["ssl"],
+    began = performance.now(),
+): Promise<void> {
     const database = Brick.Database("uptime", { postgres: url, ssl, max: 1, tables: {} });
     const work = Effect.gen(function* () {
         const db = yield* database.Database;
@@ -47,6 +51,16 @@ export async function endLeftClaims(url: string, ssl?: DatabaseTls["ssl"]): Prom
             or exists (select 1 from brick_outbox where ${heldDelivery})
             or exists (select 1 from monitors m where ${heldRound})`);
         if (!(yield* left)) return;
+        const [own] = yield* db
+            .select({
+                pid: sql<number>`pid`,
+                ageMs: sql<number>`(extract(epoch from clock_timestamp() - backend_start) * 1000)::float8`,
+            })
+            .from(sql`pg_stat_activity`)
+            .where(sql`pid = pg_backend_pid()`);
+        // Older than our wish to connect: a pooler lent it to us, and may lend it to a server that is alive.
+        if (!own || own.ageMs > performance.now() - began) return;
+        const alone = aloneOn(own.pid);
         const end = Date.now() + WAIT_MS;
         for (let since = Date.now(); Date.now() - since < ALONE_MS;) {
             if (!(yield* ask(alone))) since = Date.now();
