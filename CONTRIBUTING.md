@@ -33,6 +33,8 @@ You see the output of failed tests only. For one file, `bun run test test/api.te
 
 The tests take no setting of the app from your shell or `.env`, so you can run the app and the tests from the same one. A test sets what it needs.
 
+People upgrade a server and its locations one at a time, so `test/locations-release.test.ts` runs this checkout against the last release, each way round. It takes that release from git: the first run needs the network.
+
 ### The executable
 
 The tests run the source, and a release is one trimmed executable. A feature that is missing only there passes every test, so CI also uses the image as people do. Do it yourself after a change to the build, to `patches/` or to a dependency:

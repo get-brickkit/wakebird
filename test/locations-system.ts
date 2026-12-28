@@ -1,7 +1,8 @@
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { join } from "node:path";
 import postgres from "postgres";
-import { prepareDatabase, TEST_DATABASE_URL } from "./db";
+import { prepareDatabase, releaseDatabase } from "./db";
+import { checkoutOf } from "./releases";
 
 const ROOT = join(import.meta.dir, "..");
 /** The server counts a location as offline after this long here, instead of a minute. */
@@ -11,10 +12,15 @@ export const LIMIT = 180_000;
 const BUN = [process.execPath, "--no-env-file"];
 
 export type Child = { process: Bun.Subprocess; log: () => string };
-export const run = (children: Child[], command: string[], env: Record<string, string>): Child => {
+export const run = (
+    children: Child[],
+    command: string[],
+    env: Record<string, string>,
+    cwd = ROOT,
+): Child => {
     let log = "";
     const child = Bun.spawn(command, {
-        cwd: ROOT,
+        cwd,
         env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", ...env },
         stdout: "pipe",
         stderr: "pipe",
@@ -152,12 +158,21 @@ async function network(server: string) {
 export async function startLocations({
     mumbai,
     rule,
+    releases = {},
 }: {
     /** Settings of the Mumbai worker. Without `PRIVATE` it refuses the address of the test's site. */
     mumbai: Record<string, string>;
     rule: "any" | "most";
+    /** The release tag that a process runs, such as "v0.2.5". One that is left out runs this checkout. */
+    releases?: { server?: string; fra?: string; bom?: string };
 }) {
     const children: Child[] = [];
+    const codeOf = async (tag?: string) => (tag ? await checkoutOf(tag) : ROOT);
+    const code = {
+        server: await codeOf(releases.server),
+        fra: await codeOf(releases.fra),
+        bom: await codeOf(releases.bom),
+    };
     const web = { status: 200, slowMs: 0, body: "hello" };
     const site = Bun.serve({
         port: 0,
@@ -170,7 +185,8 @@ export async function startLocations({
     const port = freePort();
     const base = `http://127.0.0.1:${port}`;
     const nets = { fra: await network(base), bom: await network(base) };
-    const sql = postgres(await prepareDatabase(), { max: 1 });
+    const database = await (releases.server ? releaseDatabase() : prepareDatabase());
+    const sql = postgres(database, { max: 1 });
     let server: Child;
     let cookie = "";
     let monitor = "";
@@ -186,12 +202,17 @@ export async function startLocations({
         return { status: response.status, json: (await response.json()) as any };
     };
     const worker = (name: "fra" | "bom", env: Record<string, string> = {}) =>
-        run(children, [...BUN, "src/app.ts"], {
-            WAKEBIRD_ROLE: "worker",
-            WAKEBIRD_SERVER: nets[name].url,
-            WAKEBIRD_WORKER_TOKEN: places[name].token,
-            ...env,
-        });
+        run(
+            children,
+            [...BUN, "src/app.ts"],
+            {
+                WAKEBIRD_ROLE: "worker",
+                WAKEBIRD_SERVER: nets[name].url,
+                WAKEBIRD_WORKER_TOKEN: places[name].token,
+                ...env,
+            },
+            code[name],
+        );
     /**
      * Asks for a check until one says what is expected. "Check now" gives up after 8 seconds, and a busy machine
      * can need longer: the recorded result counts, not the answer to the click.
@@ -245,7 +266,7 @@ export async function startLocations({
             children,
             [...BUN, "node_modules/@brickkit/cli/dist/bin.js", "start", "src/app.ts"],
             {
-                DATABASE_URL: TEST_DATABASE_URL!,
+                DATABASE_URL: database,
                 PORT: String(port),
                 BASE_URL: base,
                 AUTH_SECRET: "x".repeat(40),
@@ -255,6 +276,7 @@ export async function startLocations({
                 WAKEBIRD_OFFLINE_AFTER_SEC: String(OFFLINE_SEC),
                 ...PRIVATE,
             },
+            code.server,
         );
         await untilItAnswers(server, base, 90_000);
         const signedIn = await until("the first user", 30_000, async () => {
