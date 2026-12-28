@@ -7,6 +7,7 @@ import { apiKeysPanel } from "./api-keys";
 import { YOUR_PASSWORD } from "./dialog";
 import { locationsPanel } from "./locations";
 import { shell, tabLabel } from "./shell";
+import { passkeysWork } from "../browser";
 import { passwordsOn, providersOf, ssoProblem } from "./sso";
 import { teamPanel } from "./team";
 import {
@@ -155,6 +156,13 @@ const profile = (h: H, model: Model): Html => {
     );
 };
 
+const noPasskeys = (h: H): Html =>
+    emptyState(
+        h,
+        "No passkeys yet.",
+        passkeysWork() ? "Add one to sign in without a password." : "",
+    );
+
 const passkeys = (h: H, model: Model): Html =>
     section(
         h,
@@ -171,7 +179,7 @@ const passkeys = (h: H, model: Model): Html =>
                       )
                     : h.p([h.Class("muted"), h.Role("status")], ["Loading…"])
                 : model.passkeys.length === 0
-                  ? emptyState(h, "No passkeys yet.", "Add one to sign in without a password.")
+                  ? noPasskeys(h)
                   : listCard(
                         h,
                         "Passkeys",
@@ -194,16 +202,23 @@ const passkeys = (h: H, model: Model): Html =>
                                 ],
                             }),
                         ),
-                        emptyState(h, "No passkeys yet.", "Add one to sign in without a password."),
+                        noPasskeys(h),
                     ),
             problem(h, model, "passkeys:list"),
             problem(h, model, "passkey"),
             formFooter(h, [
                 saved(h, model, "passkey"),
                 h.span([h.Class("grow")], []),
-                button(h, "Add a passkey", Message.ClickedAddPasskey(), {
-                    busy: isBusy(model, "passkey"),
-                }),
+                passkeysWork()
+                    ? button(h, "Add a passkey", Message.ClickedAddPasskey(), {
+                          busy: isBusy(model, "passkey"),
+                      })
+                    : h.p(
+                          [h.Class("muted small")],
+                          [
+                              "Browsers allow passkeys only over https. Open this server at an https address to add one.",
+                          ],
+                      ),
             ]),
         ],
     );

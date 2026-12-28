@@ -208,6 +208,7 @@ describe("the Ctrl+K menu", () => {
                 appUrl: "",
                 domainSlug: null,
                 passwordSignIn: true,
+                agentSignIn: true,
                 providers: [{ id: "oidc", name: "Acme ID" }],
             },
         });

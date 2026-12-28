@@ -3,6 +3,7 @@ import "@ui-sdk/web/menu";
 import "@ui-sdk/web/select";
 import { Runtime } from "foldkit";
 import { Message, Model, init, subscriptions, update, view } from "./app";
+import { copyText } from "./browser";
 import { installDitherSheet } from "./dither";
 import { styleNonce } from "./nonce";
 
@@ -12,7 +13,7 @@ document.addEventListener("click", (event) => {
     const button = (event.target as Element).closest<HTMLButtonElement>("[data-copy-code]");
     const text = button?.closest(".code")?.querySelector("pre")?.textContent;
     if (!button || text == null) return;
-    void navigator.clipboard.writeText(text).then(() => {
+    void copyText(text).then(() => {
         button.textContent = "Copied";
         setTimeout(() => (button.textContent = "Copy"), 1500);
     });

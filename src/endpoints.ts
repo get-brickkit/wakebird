@@ -5,6 +5,8 @@ import { existsSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
 import { Effect } from "effect";
 import { MAX_WEBHOOK_BYTES, parseWebhook } from "./alertmanager";
+import { errorResponse } from "./api";
+import { agentsSignIn, NO_AGENT_SIGN_IN } from "./auth";
 import { badgeContent, badgeSvg, type BadgeKind } from "./badges";
 import { cut, DAY_MS, storable } from "./logic";
 import { pagePolicy, type PageImages } from "./page-policy";
@@ -118,6 +120,12 @@ export function mountEndpoints(app: Brick.App, options: { staticDir?: string } =
     // OAuth discovery for MCP clients, which looks for these at the origin root: the authorization server's and the /mcp resource's.
     mount("/.well-known/*", (request) =>
         Effect.gen(function* () {
+            const { baseURL } = yield* Settings;
+            if (
+                !agentsSignIn(baseURL) &&
+                /^\/\.well-known\/(oauth-|openid-configuration)/.test(new URL(request.url).pathname)
+            )
+                return errorResponse(404, "not_found", NO_AGENT_SIGN_IN);
             const auth = yield* Auth;
             return yield* Effect.promise(async () => auth.handler(request));
         }),

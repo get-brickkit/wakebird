@@ -6,6 +6,7 @@ import { contract } from "../_brick/contract";
 import { Message } from "./model";
 import { styleNonce } from "./nonce";
 import { arrived, sendOn } from "./send-on";
+import { copyText } from "./browser";
 import { ApiKey, Passkey, type Channel } from "./schemas";
 
 export const api = () => createBrickClient({ baseUrl: location.origin, contract });
@@ -527,7 +528,7 @@ export const CopyText = Command.define("CopyText", {
     args: { id: Schema.String, text: Schema.String },
     messages: [Message.CompletedCopy, Message.FailedRequest],
     execute: ({ id, text }) =>
-        call(() => navigator.clipboard.writeText(text)).pipe(
+        call(() => copyText(text)).pipe(
             Effect.as(Message.CompletedCopy({ id })),
             Effect.catch(failed(`copy:${id}`)),
         ),

@@ -5,6 +5,7 @@ import { apiKey } from "@better-auth/api-key";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { mcp } from "@better-auth/mcp";
 import type { GenericEndpointContext } from "@better-auth/core";
+import { isLoopbackHost } from "@better-auth/core/utils/host";
 import { passkey } from "@better-auth/passkey";
 import { and, eq, sql } from "drizzle-orm";
 import { APIError, addOAuthServerContext, createAuthMiddleware } from "better-auth/api";
@@ -36,6 +37,14 @@ import { endInvitations } from "./invitations";
 import { inviteLink } from "../web/shared/invite";
 
 export const mcpResource = (baseURL: string) => new URL("/mcp", baseURL).href;
+
+/** The rule of `mcp()`, with its own check of the host: it throws for plain http on any but a loopback address. */
+export const agentsSignIn = (baseURL: string): boolean => {
+    const { protocol, hostname } = new URL(baseURL);
+    return protocol === "https:" || (protocol === "http:" && isLoopbackHost(hostname));
+};
+export const NO_AGENT_SIGN_IN =
+    "An agent cannot sign in on this server: MCP sign-in needs https, and the address of this server (BASE_URL) is plain http. Use an API key instead.";
 
 export const MCP_SCOPE = "monitors:read";
 export const MCP_WRITE_SCOPE = "monitors:write";
@@ -240,19 +249,28 @@ function buildAuth(options: AuthOptions) {
                 permissions: { defaultPermissions: { monitors: ["read"] } },
             }),
             sessionTokens(db),
-            mcp({
-                loginPage: "/signin",
-                consentPage: "/oauth/consent",
-                resource: mcpResource(baseURL),
-                scopes: [MCP_SCOPE, MCP_WRITE_SCOPE, "offline_access"],
-                clientRegistrationDefaultScopes: [MCP_SCOPE],
-                clientRegistrationAllowedScopes: [MCP_SCOPE, MCP_WRITE_SCOPE, "offline_access"],
-                // Agents on a laptop register a loopback redirect (http://localhost:port); "infer" reads that as a native app.
-                clientRegistrationDefaultApplicationType: "infer",
-                allowDynamicClientRegistration: true,
-                allowUnauthenticatedClientRegistration: true,
-                rateLimit: { register: { window: 3600, max: 10 } },
-            }),
+            // Cast: `auth.api` keeps the plugin's types, and nothing calls them where it is left out.
+            ...((agentsSignIn(baseURL)
+                ? [
+                      mcp({
+                          loginPage: "/signin",
+                          consentPage: "/oauth/consent",
+                          resource: mcpResource(baseURL),
+                          scopes: [MCP_SCOPE, MCP_WRITE_SCOPE, "offline_access"],
+                          clientRegistrationDefaultScopes: [MCP_SCOPE],
+                          clientRegistrationAllowedScopes: [
+                              MCP_SCOPE,
+                              MCP_WRITE_SCOPE,
+                              "offline_access",
+                          ],
+                          // Agents on a laptop register a loopback redirect (http://localhost:port); "infer" reads that as a native app.
+                          clientRegistrationDefaultApplicationType: "infer",
+                          allowDynamicClientRegistration: true,
+                          allowUnauthenticatedClientRegistration: true,
+                          rateLimit: { register: { window: 3600, max: 10 } },
+                      }),
+                  ]
+                : []) as [ReturnType<typeof mcp>]),
         ],
         session: { expiresIn: 60 * 60 * 24 * 7 },
         hooks: {

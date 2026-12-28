@@ -10,7 +10,14 @@ import {
     type Caller,
     type ReadApi,
 } from "./api";
-import { MCP_SCOPE, MCP_WRITE_SCOPE, mcpResource, type Auth } from "./auth";
+import {
+    agentsSignIn,
+    MCP_SCOPE,
+    MCP_WRITE_SCOPE,
+    mcpResource,
+    NO_AGENT_SIGN_IN,
+    type Auth,
+} from "./auth";
 import { oauthConsent } from "./auth-schema";
 import { mcpCallers } from "./services/uptime/actor";
 
@@ -86,26 +93,30 @@ export function createApiRoutes({
         }
     };
 
-    const withToken = requireMcpAuth(
-        auth,
-        async (request, claims) => {
-            // The token is signed and read without the database. It ends with the consent that it was made for.
-            if (!(await consented(db, claims)))
-                return errorResponse(401, "unauthorized", "Connect this agent again", {
-                    "www-authenticate": 'Bearer realm="wakebird", error="invalid_token"',
-                });
-            const orgId = typeof claims.sub === "string" ? await firstOrgOf(db, claims.sub) : null;
-            const scopes = String(claims.scope ?? "").split(" ");
-            return orgId
-                ? serveMcp(request, {
-                      orgId,
-                      write: scopes.includes(MCP_WRITE_SCOPE),
-                      actor: String(claims.sub),
-                  })
-                : errorResponse(403, "forbidden", "This account has no team");
-        },
-        { resource: mcpResource(baseURL), requiredScopes: [MCP_SCOPE] },
-    );
+    const keyOnly = async () => refuse(new ApiError(401, "unauthorized", NO_AGENT_SIGN_IN));
+    const withToken = !agentsSignIn(baseURL)
+        ? keyOnly
+        : requireMcpAuth(
+              auth,
+              async (request, claims) => {
+                  // The token is signed and read without the database. It ends with the consent that it was made for.
+                  if (!(await consented(db, claims)))
+                      return errorResponse(401, "unauthorized", "Connect this agent again", {
+                          "www-authenticate": 'Bearer realm="wakebird", error="invalid_token"',
+                      });
+                  const orgId =
+                      typeof claims.sub === "string" ? await firstOrgOf(db, claims.sub) : null;
+                  const scopes = String(claims.scope ?? "").split(" ");
+                  return orgId
+                      ? serveMcp(request, {
+                            orgId,
+                            write: scopes.includes(MCP_WRITE_SCOPE),
+                            actor: String(claims.sub),
+                        })
+                      : errorResponse(403, "forbidden", "This account has no team");
+              },
+              { resource: mcpResource(baseURL), requiredScopes: [MCP_SCOPE] },
+          );
 
     const mcp = async (request: Request): Promise<Response> => {
         const key = credentialOf(request);

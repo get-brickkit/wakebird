@@ -14,6 +14,7 @@ import { badge, dot, problem, isBusy, submitButton, textField, link, type H } fr
 import { icon, type IconName } from "./icons";
 import { KINDS_BY_USE, KIND_NAME, brandIcon } from "./brand-icons";
 import { PLATFORM_NAME, platformIcon, type Platform } from "./platform-icons";
+import { passkeysWork } from "../browser";
 import { or, passwordsOn, providerButtons, providersOf, ssoProblem } from "./sso";
 
 export const logo = (h: H): Html =>
@@ -926,17 +927,24 @@ export const signIn = (h: H, model: Model, note?: string): Html =>
             [
                 providerButtons(h, model),
                 ssoProblem(h, model),
-                h.button(
-                    [
-                        h.Type("button"),
-                        h.Class("btn secondary passkey-btn"),
-                        h.OnClick(Message.ClickedPasskeySignIn()),
-                        h.Disabled(isBusy(model, "form:signin")),
-                    ],
-                    [icon(h, "passkey"), "Sign in with a passkey"],
-                ),
+                passkeysWork()
+                    ? h.button(
+                          [
+                              h.Type("button"),
+                              h.Class("btn secondary passkey-btn"),
+                              h.OnClick(Message.ClickedPasskeySignIn()),
+                              h.Disabled(isBusy(model, "form:signin")),
+                          ],
+                          [icon(h, "passkey"), "Sign in with a passkey"],
+                      )
+                    : h.empty,
                 ...(passwordsOn(model)
-                    ? [or(h, "or with your password"), signInForm(h, model)]
+                    ? [
+                          passkeysWork() || providersOf(model).length > 0
+                              ? or(h, "or with your password")
+                              : h.empty,
+                          signInForm(h, model),
+                      ]
                     : [problem(h, model, "form:signin")]),
             ],
         ),

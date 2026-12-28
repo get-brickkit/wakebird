@@ -39,6 +39,7 @@ const out = (route: AppRoute, extra: Partial<ModelType> = {}): ModelType => ({
         appUrl: "https://app.test",
         domainSlug: null,
         passwordSignIn: true,
+        agentSignIn: true,
         providers: [],
     },
     ...extra,
@@ -149,6 +150,7 @@ describe("guides", () => {
                 appUrl: "https://s",
                 domainSlug: null,
                 passwordSignIn: true,
+                agentSignIn: true,
                 providers: [],
             },
         });

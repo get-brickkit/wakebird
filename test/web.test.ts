@@ -119,6 +119,7 @@ const instance = {
     appUrl: "https://app.test",
     domainSlug: null,
     passwordSignIn: true,
+    agentSignIn: true,
     providers: [],
 };
 describe("a visitor who tries too often", () => {
@@ -170,6 +171,7 @@ describe("routes and the first screen", () => {
                 appUrl: "https://app.test",
                 domainSlug: null,
                 passwordSignIn: true,
+                agentSignIn: true,
                 providers: [],
             },
         };
@@ -193,6 +195,7 @@ describe("routes and the first screen", () => {
                 appUrl: "https://app.test",
                 domainSlug: null,
                 passwordSignIn: true,
+                agentSignIn: true,
                 providers: [],
             },
         };
@@ -214,6 +217,7 @@ describe("custom domains", () => {
                     appUrl: "https://app.test",
                     domainSlug: "acme",
                     passwordSignIn: true,
+                    agentSignIn: true,
                     providers: [],
                 },
                 policy: true,
@@ -234,6 +238,7 @@ describe("custom domains", () => {
             appUrl: "http://localhost",
             domainSlug: null,
             passwordSignIn: true,
+            agentSignIn: true,
             providers: [],
         });
         expect(screenOf(signedIn({ route, instance: instance("cloud") }))).toBe("Landing");
@@ -2323,6 +2328,7 @@ describe("first account setup", () => {
         appUrl: "https://app.test",
         domainSlug: null,
         passwordSignIn: true,
+        agentSignIn: true,
         providers: [],
     });
     const signedOut = (route: ModelType["route"], setupNeeded: boolean): ModelType => ({

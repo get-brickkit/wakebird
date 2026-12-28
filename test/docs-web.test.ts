@@ -37,6 +37,7 @@ const out = (route: AppRoute): ModelType => ({
         appUrl: "https://app.test",
         domainSlug: null,
         passwordSignIn: true,
+        agentSignIn: true,
         providers: [],
     },
 });

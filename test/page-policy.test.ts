@@ -412,6 +412,7 @@ describe("a custom domain that the server did not see", () => {
         appUrl: "https://app.test",
         domainSlug: "acme",
         passwordSignIn: true,
+        agentSignIn: true,
         providers: [],
     } as const;
     const loaded = (policy: boolean) =>

@@ -190,11 +190,12 @@ export async function open(
         sweep: (now?: number) => app.runPromise(checks.rounds.sweep(now)),
         pruneLocations: (now?: number) => app.runPromise(checks.rounds.prune(now)),
     };
+    const origin = layerOptions.baseURL ?? ORIGIN;
     const send = (path: string, method: string, body?: unknown, headers: HeadersInit = {}) =>
         made.app.handle(
             new Request(`http://localhost${path}`, {
                 method,
-                headers: { "content-type": "application/json", origin: ORIGIN, ...headers },
+                headers: { "content-type": "application/json", origin, ...headers },
                 ...(body === undefined ? {} : { body: JSON.stringify(body) }),
             }),
         );
