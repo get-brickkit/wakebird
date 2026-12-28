@@ -60,8 +60,8 @@ The clock of your server was two days ahead for a while, and then somebody put i
 checked on Thursday, so they waited for Thursday. Nothing was checked, and nothing said so.
 
 Now a last check that lies in the future counts as none: checks go on within 20 seconds or so, repeated alerts too, and
-the log says what happened. A push monitor gets a whole interval to call before it counts as silent. Clocks that differ
-by less than a minute, as between two servers, change nothing.
+the log says what happened. A push monitor gets a whole interval to call before it counts as silent. Clocks of
+two servers that differ change nothing: Wakebird only does this after its start or when its own clock jumped back.
 
 - **An alert that was waiting to be sent again at that moment** still waits for its time in the future.
 - **A location that went silent while the clock was wrong** is reported as offline only when that time has come.
@@ -77,6 +77,12 @@ of 10 seconds that was 1 line instead of 924. The page says that the server cann
 in, and goes on by itself. API calls answer HTTP 503 instead of 401.
 
 - **Nothing is checked and no alert is sent while the database is away.** That was so before.
+- **No false alarm after it.** Your cron jobs and check locations could not reach Wakebird either, so their silence
+  counts from the end of the outage. Before, a healthy location was reported offline, and a push monitor went down and
+  up. The same goes for push monitors after the server itself was off for more than 30 seconds.
+- **Zombie connections get buried.** After some failovers the old connections stay open and never answer again, and the
+  checks never came back. Now Wakebird replaces them. If something still waits for one after a minute, the server ends
+  with an error, and Docker starts it again.
 - **The container still reports healthy,** because a restart would not bring the database back. The
   [docs](https://wakebird.dev/docs/configuration) say what the health check covers and how to watch the rest.
 

@@ -229,5 +229,7 @@ export const openDatabase = (
                     .pipe(postgresError),
             );
         };
-        return Object.assign(db, { transaction });
+        /** An Effect, so that a time limit cuts it off. The pool then drops its connection. */
+        const ping = pool.use((connection) => connection.query("select 1", []));
+        return Object.assign(db, { transaction, ping });
     });

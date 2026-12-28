@@ -1,4 +1,5 @@
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
+import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { Option } from "effect";
 import { init, refreshEvery } from "../web/app";
@@ -200,6 +201,38 @@ describeDatabase("a server whose database goes away", () => {
         LIMIT,
     );
 
+    it("reports no location offline that could not call meanwhile", async () => {
+        const place = await (
+            await ask("/api/uptime/add-location", { cookie }, { name: "Paris" })
+        ).json();
+        const status = async () =>
+            (await (await ask("/api/uptime/locations", { cookie })).json()).items.find(
+                (l: any) => l.id === place.id,
+            ).status;
+        const sql = postgres(process.env.TEST_DATABASE_URL!, { max: 1 });
+        try {
+            cut();
+            await until("the server notices", 10_000, async () => (await signIn()).status === 503);
+            // As after an outage of ten minutes.
+            await sql`update locations set last_seen_at = ${Date.now() - 600_000}, protocol = 1
+                where id = ${place.id}`;
+            isUp = true;
+            await until("it is back", 10_000, async () => {
+                const answer = await ask("/api/uptime/overview", { cookie });
+                return answer.status === 200;
+            });
+            // Two sweeps and more.
+            await Bun.sleep(11_000);
+            expect(await status()).toBe("online");
+            const told =
+                await sql`select 1 from brick_outbox where name = 'uptime.locationOffline'`;
+            expect(told).toHaveLength(0);
+        } finally {
+            isUp = true;
+            await sql.end();
+        }
+    }, 50_000);
+
     it("does its work again after that", async () => {
         const made = await ask(
             "/api/uptime/monitor",
@@ -228,4 +261,15 @@ describeDatabase("a server whose database goes away", () => {
         expect(statuses.at(-1)).toBe(429);
         expect(server.log()).not.toContain("client IP");
     });
+
+    it("stops within 9 seconds while the database hangs", async () => {
+        for (const socket of open) {
+            socket.unpipe();
+            socket.pause();
+        }
+        const from = Date.now();
+        server.process.kill("SIGTERM");
+        await server.process.exited;
+        expect(Date.now() - from).toBeLessThan(9_000);
+    }, 30_000);
 });

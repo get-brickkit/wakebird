@@ -1,5 +1,6 @@
 import "./reflect";
 import * as Brick from "@brickkit/core";
+import { sql } from "drizzle-orm";
 import { Effect, Layer, Redacted } from "effect";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -16,7 +17,7 @@ import { refuseWhileGone, watchDatabase } from "./outage";
 import { scheduleClock } from "./schedule-clock";
 import { runWorker } from "./worker";
 import { Auth, Db, Settings } from "./services/uptime/context";
-import { cache, databaseUrl, tls, uptime } from "./services/uptime/uptime.service";
+import { cache, database, databaseUrl, tls, uptime } from "./services/uptime/uptime.service";
 import { checkProvider } from "./sso";
 
 // A location runs from the same image and stops here: no database, no open port. It never returns.
@@ -106,7 +107,15 @@ const lastResort = Brick.background(
 
 const stranded = scheduleClock(() => app.events!.schedules!);
 
-const outages = watchDatabase(() => app.events!, { url: databaseUrl, ssl: tls.ssl });
+const outages = watchDatabase(
+    Effect.gen(function* () {
+        const own = yield* Db;
+        // Brick opens its pool with the app, and not in this layer.
+        const brick = yield* Effect.promise(() => app.runPromise(database.Database));
+        return [own.ping, brick.execute(sql`select 1`)];
+    }),
+    { url: databaseUrl, ssl: tls.ssl, events: () => app.events! },
+);
 
 const app: Brick.App = Brick.App({
     services: [uptime],
@@ -114,7 +123,8 @@ const app: Brick.App = Brick.App({
     clientIp,
     plugins: [refuseWhileGone()],
     layer: Layer.provideMerge(
-        Layer.mergeAll(firstUser, noPages, plainHttp, lastResort, stranded, outages),
+        // `lastResort` last: it ends first, so its limit covers the end of all the others.
+        Layer.mergeAll(firstUser, noPages, plainHttp, stranded, outages, lastResort),
         live,
     ),
     config: { databaseUrl },

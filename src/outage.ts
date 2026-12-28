@@ -3,13 +3,13 @@ import * as PgConnection from "@effect/sql-pg/PgConnection";
 import { Cause, Effect, Queue, Schema, type Redacted } from "effect";
 import { describeDuration } from "./notify";
 import type { DatabaseTls } from "./pg";
+import { hearAgain } from "./silence";
 
-const PING_MS = 10_000;
-const PING_LIMIT_MS = 5_000;
 /** Below the second after which a starting server takes one without a session for dead (`src/left-claims.ts`). */
 const TRY_AGAIN_MS = 500;
 const REMIND_MS = 10 * 60_000;
-const TOO_MANY_CONNECTIONS = "53300";
+/** Of each of the two pools (`max` in uptime.service.ts, `maxConnections` in app-layer.ts). */
+const POOL_SIZE = 10;
 
 /** Since when the database cannot be reached. One database for the whole process. */
 let since: number | null = null;
@@ -58,22 +58,47 @@ export const refuseWhileGone = Brick.Plugin({
 const reasonOf = (cause: Cause.Cause<unknown>) => {
     const error = Cause.squash(cause) as any;
     const own = error?.reason?.cause ?? error;
-    return { code: String(own?.code ?? ""), text: String(own?.message || own?.code || own) };
+    return Cause.isTimeoutError(error)
+        ? "no answer in time"
+        : String(own?.message || own?.code || own);
 };
 
+export interface Watched {
+    url: Effect.Effect<Redacted.Redacted, unknown>;
+    ssl?: DatabaseTls["ssl"];
+    events: () => Pick<Brick.AppEvents, "start" | "stop">;
+    /** For how long nothing may answer, though a new connection works. */
+    giveUpMs?: number;
+    pingMs?: number;
+    pingLimitMs?: number;
+    exit?: () => void;
+}
+
 /**
- * Keeps one idle session, which ends the moment that Postgres does. While there is none, Brick's own work is stopped: it
- * looks into the database four times a second, and writes a long error into the log each time.
+ * Keeps one idle session, which ends the moment that Postgres does. While the database is away, Brick's own work is
+ * stopped: it looks into the database four times a second, and writes a long error into the log each time.
+ *
+ * `pools` ask one question over each pool that the server works with.
  */
-export const watchDatabase = (
-    events: () => Brick.AppEvents,
-    { url, ssl }: { url: Effect.Effect<Redacted.Redacted, unknown>; ssl?: DatabaseTls["ssl"] },
+export const watchDatabase = <R>(
+    pools: Effect.Effect<readonly Effect.Effect<unknown, unknown>[], never, R>,
+    {
+        url,
+        ssl,
+        events,
+        giveUpMs = 60_000,
+        pingMs = 10_000,
+        pingLimitMs = 5_000,
+        exit = () => process.exit(1),
+    }: Watched,
 ) => {
     let remindAt = 0;
     let told = false;
+    let wentAt = 0;
     let paused: Promise<unknown> | undefined;
 
     const lost = () => {
+        if (since === null && !told) wentAt = Date.now();
         since ??= Date.now();
         paused ??= events()
             .stop()
@@ -84,67 +109,107 @@ export const watchDatabase = (
         if (told && now < remindAt) return;
         console.error(
             told
-                ? `[uptime] Still cannot reach the database, for ${describeDuration(Date.now() - since!)} now: ${reason}`
+                ? `[uptime] Still cannot reach the database, for ${describeDuration(Date.now() - wentAt)} now: ${reason}`
                 : `[uptime] Cannot reach the database: ${reason}. Checks, alerts and the API wait until it is back.`,
         );
         told = true;
         remindAt = now + REMIND_MS;
     };
-    const back = async () => {
-        if (since === null) return;
-        if (told)
-            console.log(
-                `[uptime] The database is back after ${describeDuration(Date.now() - since)}. Checks and alerts go on.`,
-            );
-        since = null;
-        told = false;
-        // Brick does not start again before it has stopped.
-        await paused;
-        // Lost again meanwhile: the next return starts it.
-        if (since !== null) return;
-        paused = undefined;
-        await events().start();
-    };
-
-    const session = Effect.gen(function* () {
-        const connection = yield* PgConnection.make({
-            url: yield* url,
-            ssl,
-            connectTimeout: PING_LIMIT_MS,
-        });
-        const ping = connection.query("select 1", []).pipe(Effect.timeout(PING_LIMIT_MS));
-        yield* ping;
-        const closes = yield* connection.pin;
-        const queue = yield* closes.listen("wakebird_outage");
-        yield* Effect.forkScoped(Effect.promise(back));
-        const pings = Effect.forever(
-            Effect.andThen(
-                Effect.sleep(PING_MS),
-                closes.query("select 1", []).pipe(Effect.timeout(PING_LIMIT_MS)),
-            ),
+    const giveUp = Effect.suspend(() => {
+        console.error(
+            `[uptime] A new connection to the database works, but the ones from before have not answered for ${describeDuration(giveUpMs)}. The server ends now, so that it is started again.`,
         );
-        yield* Effect.raceFirst(Effect.forever(Queue.take(queue)), pings);
-    }).pipe(Effect.scoped);
+        exit();
+        return Effect.never;
+    });
 
-    return Brick.background(
-        "database",
-        session.pipe(
-            Effect.catchCause((cause) => {
+    const work = Effect.gen(function* () {
+        const asks = yield* pools;
+        const inTime = (ask: Effect.Effect<unknown, unknown>) => Effect.timeout(ask, pingLimitMs);
+        const answers = Effect.all(asks.map(inTime), { concurrency: "unbounded", discard: true });
+        /** A question for each connection there can be. One that died in silence fails its own, and the pool drops it. */
+        const renewed = Effect.all(
+            asks.flatMap((ask) => Array.from({ length: POOL_SIZE }, () => inTime(ask))),
+            { concurrency: "unbounded", discard: true, mode: "result" },
+        ).pipe(Effect.andThen(answers));
+
+        const back = Effect.gen(function* () {
+            if (paused === undefined) return;
+            for (;;) {
+                const cause = yield* renewed.pipe(
+                    Effect.as(null),
+                    Effect.catchCause((failed) => Effect.succeed(failed)),
+                );
+                if (cause === null) break;
+                tell(reasonOf(cause));
+                yield* Effect.sleep(TRY_AGAIN_MS);
+            }
+            if (since !== null) hearAgain();
+            since = null;
+            // Brick does not start again before all it had in hand has ended.
+            const stopped = paused;
+            yield* Effect.promise(() => stopped).pipe(
+                Effect.timeoutOrElse({ duration: giveUpMs, orElse: () => giveUp }),
+            );
+            paused = undefined;
+            yield* Effect.promise(() => events().start());
+            if (told)
+                console.log(
+                    `[uptime] The database is back after ${describeDuration(Date.now() - wentAt)}. Checks and alerts go on.`,
+                );
+            told = false;
+        });
+
+        let answeredAt = performance.now();
+        /** An error is an answer too: the connection is not dead. */
+        const askPools = Effect.gen(function* () {
+            yield* Effect.sleep(pingMs);
+            const isSilent = yield* answers.pipe(
+                Effect.as(false),
+                Effect.catch((error) => Effect.succeed(Cause.isTimeoutError(error))),
+            );
+            if (!isSilent) answeredAt = performance.now();
+            else if (performance.now() - answeredAt >= giveUpMs) yield* giveUp;
+        });
+
+        const session = Effect.gen(function* () {
+            const connection = yield* PgConnection.make({
+                url: yield* url,
+                ssl,
+                connectTimeout: pingLimitMs,
+            });
+            const pinned = yield* connection.pin;
+            const queue = yield* pinned.listen("wakebird_outage");
+            const pings = Effect.forever(
+                Effect.andThen(
+                    pinned.query("select 1", []).pipe(Effect.timeout(pingLimitMs)),
+                    Effect.sleep(pingMs),
+                ),
+            );
+            answeredAt = performance.now();
+            yield* Effect.forkScoped(Effect.andThen(back, Effect.forever(askPools)));
+            yield* Effect.raceFirst(Effect.forever(Queue.take(queue)), pings);
+        }).pipe(Effect.scoped);
+
+        const gone = (cause: Cause.Cause<unknown>) =>
+            Effect.suspend(() => {
                 if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(cause);
-                const { code, text } = reasonOf(cause);
-                // It answers. Whoever has a connection goes on, unless all of ours are gone too.
-                if (code === TOO_MANY_CONNECTIONS) {
-                    if (since !== null) tell(text);
-                    return Effect.sleep(TRY_AGAIN_MS);
-                }
-                // The first try after a session that ended comes at once: only that one may have been closed.
-                const isFirst = since === null;
                 lost();
-                if (isFirst) return Effect.void;
-                tell(text);
-                return Effect.sleep(TRY_AGAIN_MS);
-            }),
+                tell(reasonOf(cause));
+                return Effect.void;
+            });
+        yield* session.pipe(
+            Effect.catchCause((cause) =>
+                // A session that falls silent is not alone: work that is under way may wait on another one for ever.
+                Cause.hasInterruptsOnly(cause) || Cause.isTimeoutError(Cause.squash(cause))
+                    ? gone(cause)
+                    : // Maybe only this one was closed, or Postgres has no slot left for it.
+                      answers.pipe(Effect.catchCause(gone)),
+            ),
+            Effect.andThen(Effect.sleep(TRY_AGAIN_MS)),
             Effect.forever,
-        ),
-    );
+        );
+    });
+
+    return Brick.background("database", work);
 };

@@ -1207,11 +1207,19 @@ If you keep your own compose file, see "Your own compose file" in the [Docker gu
 
 While Wakebird cannot reach Postgres, nothing is checked and no alert is sent. The log says so once, then every 10 minutes, and once more when the database is back. API calls, pushes and MCP answer HTTP 503, and the page says what is wrong. Nobody is signed out. All of it goes on by itself.
 
+Nobody could reach Wakebird during the outage, so the silence of push monitors and check locations counts from its end.
+
+After a failover, old connections can stay open and never answer, while new ones work. Wakebird replaces them. If work that was under way still waits for one after a minute, the server says so in the log and ends with an error, so that Docker or your platform starts it again. Without a restart policy, such as \`restart: unless-stopped\`, it stays off.
+
 The health check at \`/_health\` says that the server runs and answers. **It does not cover the database**, so the container stays healthy during such an outage. That is on purpose: a restart does not bring the database back, and some platforms restart an unhealthy container again and again. To hear of an outage, monitor \`/api/v1/monitors\` from somewhere else, with an API key: it answers 503 while the database is away.
 
 ## Behind a proxy
 
 Run Wakebird behind a reverse proxy that adds TLS, and forward the client address in \`x-forwarded-for\`: the limits on sign-in and on status page passwords use it. Without it, all visitors share one limit. All limits count by the same address: the last one in that header, which your proxy added, when the connection comes from a private address, and the address of the connection otherwise.
+
+With two proxies, the inner one must pass on the visitor's address as the last one in the header. If it adds the address of the outer proxy instead, all visitors of that proxy share one limit.
+
+Let only the proxy reach Wakebird's port, because a connection from a private address counts as a proxy, and Docker can make an outside connection look like one. When the proxy runs on the same machine, set \`PORT\` to \`127.0.0.1:8080\` in the install script or in \`.env\`. In a compose file of your own, publish \`127.0.0.1:8080:8080\`.
 
 Pass the original \`Host\` header too (nginx: \`proxy_set_header Host $host;\`). The server knows a [custom domain](/docs/status-pages) by it. Without it, visitors of the domain are sent on to \`/status/<slug>\`, where the page gets its \`Content-Security-Policy\`, and the feed at \`/rss\` does not work.
 
