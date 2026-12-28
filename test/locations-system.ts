@@ -7,6 +7,8 @@ const ROOT = join(import.meta.dir, "..");
 /** The server counts a location as offline after this long here, instead of a minute. */
 const OFFLINE_SEC = 30;
 export const LIMIT = 180_000;
+/** A process gets the settings that are given to it, and none from a developer's .env. */
+const BUN = [process.execPath, "--no-env-file"];
 
 export type Child = { process: Bun.Subprocess; log: () => string };
 export const run = (children: Child[], command: string[], env: Record<string, string>): Child => {
@@ -183,7 +185,7 @@ export async function startLocations({
         return { status: response.status, json: (await response.json()) as any };
     };
     const worker = (name: "fra" | "bom", env: Record<string, string> = {}) =>
-        run(children, [process.execPath, "src/app.ts"], {
+        run(children, [...BUN, "src/app.ts"], {
             WAKEBIRD_ROLE: "worker",
             WAKEBIRD_SERVER: nets[name].url,
             WAKEBIRD_WORKER_TOKEN: places[name].token,
@@ -240,7 +242,7 @@ export async function startLocations({
     try {
         server = run(
             children,
-            [process.execPath, "node_modules/@brickkit/cli/dist/bin.js", "start", "src/app.ts"],
+            [...BUN, "node_modules/@brickkit/cli/dist/bin.js", "start", "src/app.ts"],
             {
                 DATABASE_URL: TEST_DATABASE_URL!,
                 PORT: String(port),
