@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { eq, like } from "drizzle-orm";
+import { Effect, Layer } from "effect";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import postgres from "postgres";
 import { DEMO_EMAIL, refusal, seed } from "../scripts/demo";
 import { checks, incidents, maintenance, monitors, user } from "../src/db-schema";
+import { Probe } from "../src/probe";
 import { statusOf } from "../web/domain";
 import type { MonitorView } from "../web/shared/monitor-view";
 import { DATABASE_TIMEOUT_MS, describeDatabase, migrate, TEST_DATABASE_URL } from "./db";
@@ -213,7 +215,12 @@ describeDatabase("the demo data", () => {
             baseURL: "http://localhost:5179",
             secret: "x".repeat(40),
         });
-        const app = await open({ databaseUrl: url });
+        // As the real one: the page is asked once a minute at most, so a second look gets the same answer.
+        const answered = Date.now();
+        const probe = Layer.succeed(Probe, {
+            statusPage: () => Effect.succeed({ at: answered, error: "it did not answer" }),
+        } as any);
+        const app = await open({ databaseUrl: url, probe });
         const cookie = state.cookies.map((c) => `${c.name}=${c.value}`).join("; ");
         const get = async (path: string) => {
             const answer = await app.send(path, "GET", undefined, { cookie });
@@ -273,6 +280,23 @@ describeDatabase("the demo data", () => {
         expect(await app.rows(checks)).toHaveLength(recorded);
         expect(app.notifier.sent).toEqual([]);
         expect(await shown()).toEqual(states);
+
+        // Two clicks on "Check now" get one answer of the page, and it is counted once.
+        const ofProvider = async () =>
+            (await app.db.select().from(checks).where(eq(checks.monitorId, "demo-x8"))).length;
+        const before = await ofProvider();
+        for (let i = 0; i < 2; i++) {
+            const answer = await app.send(
+                "/api/uptime/check",
+                "POST",
+                { id: "demo-x8" },
+                {
+                    cookie,
+                },
+            );
+            expect(answer.status).toBe(200);
+        }
+        expect(await ofProvider()).toBe(before + 1);
 
         const channel = await get("/api/uptime/channel/demo-c2");
         expect(channel.lastFailure.reason).toContain("550 5.1.1");

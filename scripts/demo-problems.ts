@@ -115,7 +115,7 @@ export async function writeProblems(db: any, orgId: string, now: number, held: n
         },
         { id: "demo-x5", name: "New service", values: { state: "pending" }, lastAgo: null },
         { id: "demo-x6", name: "Old API", values: { paused: true } },
-        { id: "demo-x7", name: "Billing", error: "status 503 is outside 200-399" },
+        { id: "demo-x7", name: "Billing", error: "status 502 is outside 200-399" },
         {
             id: "demo-x8",
             name: "Payment provider",

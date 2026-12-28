@@ -349,11 +349,8 @@ const sameFollowed = (a: MonitorRow, b: MonitorRow): boolean =>
  * A status page is asked once a minute, and an answer from before the last check is already written down: counted
  * again, one failed request would use up the retries.
  */
-const alreadyCounted = (m: MonitorRow, { askedAt }: Outcome): boolean =>
-    askedAt !== undefined &&
-    m.lastCheckedAt !== null &&
-    askedAt <= m.lastCheckedAt &&
-    !isHeld(m, askedAt);
+const alreadyCounted = (lastAt: number | null, { askedAt }: Outcome): boolean =>
+    askedAt !== undefined && lastAt !== null && askedAt <= lastAt;
 
 export function createChecks(deps: {
     db: any;
@@ -372,10 +369,27 @@ export function createChecks(deps: {
                 >,
         );
 
+    /** When the last check ran. The date of a held monitor does not say, so its checks are asked. */
+    const lastRun = (m: MonitorRow) =>
+        isHeld(m, Date.now())
+            ? Effect.map(
+                  q(
+                      () =>
+                          db
+                              .select({ at: checks.checkedAt })
+                              .from(checks)
+                              .where(eq(checks.monitorId, m.id))
+                              .orderBy(desc(checks.checkedAt))
+                              .limit(1) as Promise<{ at: number }[]>,
+                  ),
+                  ([last]) => last?.at ?? null,
+              )
+            : Effect.succeed(m.lastCheckedAt);
+
     const checkMonitor = (m: MonitorRow, now = Date.now()) =>
         Effect.gen(function* () {
             const outcome = yield* judge(m, now);
-            if (alreadyCounted(m, outcome)) return outcome;
+            if (alreadyCounted(yield* lastRun(m), outcome)) return outcome;
             // The answer can be newer than the sweep this check belongs to, when someone looked in between.
             const at = Math.max(now, outcome.askedAt ?? now);
             return yield* record(m, yield* asLastReported(m, outcome, at), at);
@@ -499,7 +513,7 @@ export function createChecks(deps: {
             // A sweep's `now` is from when it began, so the clock is asked as well.
             const held = isHeld(m, Math.max(now, Date.now()));
             if (!held && m.lastCheckedAt !== null && now < m.lastCheckedAt) return;
-            if (alreadyCounted(m, outcome)) return;
+            if (alreadyCounted(yield* lastRun(m), outcome)) return;
             if (outcome.askedAt !== undefined && !sameFollowed(m, seen)) return;
             if (outcome.askedAt !== undefined)
                 for (const statement of logged(tx, m, outcome, quiet, now))
