@@ -1,6 +1,6 @@
 import { Schema } from "effect";
-import { MONITOR_TYPES } from "./shared/monitor-types";
-import { Timing } from "./shared/timing";
+
+export { Detail, MonitorView } from "./shared/monitor-view";
 
 const NullNumber = Schema.NullOr(Schema.Number);
 
@@ -95,13 +95,6 @@ export const InviteInfo = Schema.Struct({
 });
 export type InviteInfo = typeof InviteInfo.Type;
 
-export const Heartbeat = Schema.Struct({
-    ok: Schema.Boolean,
-    latencyMs: Schema.Number,
-    at: Schema.Number,
-    maintenance: Schema.Boolean,
-});
-
 export const PageView = Schema.Struct({
     kind: Schema.String,
     name: Schema.String,
@@ -120,122 +113,7 @@ export const PageView = Schema.Struct({
 });
 export type PageView = typeof PageView.Type;
 
-export const MonitorView = Schema.Struct({
-    id: Schema.String,
-    name: Schema.String,
-    type: Schema.Literals(MONITOR_TYPES),
-    target: Schema.String,
-    host: Schema.String,
-    port: Schema.Number,
-    intervalSec: Schema.Number,
-    timeoutMs: Schema.Number,
-    acceptedStatus: Schema.String,
-    method: Schema.String,
-    headerNames: Schema.Array(Schema.String),
-    body: Schema.String,
-    ignoreTls: Schema.Boolean,
-    followRedirects: Schema.Boolean,
-    invert: Schema.Boolean,
-    maxResponseMs: Schema.Number,
-    jsonPath: Schema.String,
-    jsonOp: Schema.String,
-    jsonExpected: Schema.String,
-    dnsType: Schema.String,
-    dnsServer: Schema.String,
-    pushToken: Schema.String,
-    matchers: Schema.String,
-    alertExpiryHours: Schema.Number,
-    components: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
-    degradedIsDown: Schema.Boolean,
-    alertLastCallAt: NullNumber,
-    badgeToken: Schema.String,
-    retryIntervalSec: Schema.Number,
-    resendMinutes: Schema.Number,
-    description: Schema.String,
-    tags: Schema.Array(Schema.Struct({ name: Schema.String, color: Schema.String })),
-    group: Schema.String,
-    keyword: Schema.String,
-    keywordMode: Schema.String,
-    certWarnDays: Schema.Number,
-    channelIds: Schema.Array(Schema.String),
-    locationIds: Schema.Array(Schema.String),
-    locationRule: Schema.String,
-    unchecked: Schema.Boolean,
-    undecided: Schema.Boolean,
-    broken: Schema.Array(
-        Schema.Struct({ id: Schema.String, name: Schema.String, at: Schema.Number }),
-    ),
-    paused: Schema.Boolean,
-    state: Schema.String,
-    failures: Schema.Number,
-    retries: Schema.Number,
-    maintenance: Schema.Boolean,
-    downSince: NullNumber,
-    last: Schema.NullOr(
-        Schema.Struct({
-            ok: Schema.Boolean,
-            status: NullNumber,
-            latencyMs: Schema.Number,
-            certDaysLeft: NullNumber,
-            certNote: Schema.NullOr(Schema.String),
-            error: Schema.NullOr(Schema.String),
-            at: Schema.Number,
-        }),
-    ),
-    heartbeats: Schema.Array(Heartbeat),
-    uptime24h: NullNumber,
-    uptime30d: NullNumber,
-    avgLatencyMs: NullNumber,
-});
-export type MonitorView = typeof MonitorView.Type;
-
 const Day = Schema.Struct({ day: Schema.String, uptime: NullNumber });
-
-const Series = Schema.Array(
-    Schema.Struct({
-        t: Schema.Number,
-        latencyMs: NullNumber,
-        down: Schema.Boolean,
-        timing: Schema.NullOr(Timing),
-    }),
-);
-
-export const Detail = Schema.Struct({
-    series: Series,
-    locations: Schema.Array(
-        Schema.Struct({
-            id: Schema.String,
-            name: Schema.String,
-            status: Schema.String,
-            series: Series,
-            timing: Schema.NullOr(Timing),
-            avgTimingOf: Schema.NullOr(Schema.Literals(["successful", "failed"])),
-            recent: Schema.Array(Heartbeat),
-            last: Schema.NullOr(
-                Schema.Struct({
-                    ok: Schema.Boolean,
-                    latencyMs: Schema.Number,
-                    error: Schema.NullOr(Schema.String),
-                    at: Schema.Number,
-                }),
-            ),
-        }),
-    ),
-    timing: Schema.NullOr(Timing),
-    avgTimingOf: Schema.NullOr(Schema.Literals(["successful", "failed"])),
-    days: Schema.Array(Day),
-    incidents: Schema.Array(
-        Schema.Struct({
-            id: Schema.String,
-            startedAt: Schema.Number,
-            resolvedAt: NullNumber,
-            durationMs: NullNumber,
-            reason: Schema.String,
-            note: Schema.String,
-        }),
-    ),
-});
-export type Detail = typeof Detail.Type;
 
 const Named = Schema.Struct({ id: Schema.String, name: Schema.String });
 const LastFailure = Schema.Struct({

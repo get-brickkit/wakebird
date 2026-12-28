@@ -1,4 +1,4 @@
-import { MONITOR_KINDS, type MonitorType } from "./shared/monitor-types";
+import { hasResponseTime, type MonitorType } from "./shared/monitor-types";
 import type { MonitorView } from "./schemas";
 import { isUnreadable } from "./shared/status-page";
 import { SAMPLE_MS, type Timing } from "./shared/timing";
@@ -297,10 +297,10 @@ export const BADGES = [
 ] as const;
 
 export const badgeInvitation = (type: MonitorType): string =>
-    `Show this monitor's ${MONITOR_KINDS[type].source === "alerts" ? "status and uptime" : "status, uptime and response time"} as images on a README or a site. Anyone with the address can see them, so they are off until you turn them on.`;
+    `Show this monitor's ${hasResponseTime(type) ? "status, uptime and response time" : "status and uptime"} as images on a README or a site. Anyone with the address can see them, so they are off until you turn them on.`;
 
 export function badgeSnippets(origin: string, token: string, name: string, type: MonitorType) {
-    const timed = MONITOR_KINDS[type].source !== "alerts";
+    const timed = hasResponseTime(type);
     return BADGES.filter(([, path]) => timed || path !== "response-time").map(([title, path]) => {
         const url = `${origin}/badge/${token}/${path}.svg`;
         return {
