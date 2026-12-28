@@ -5,6 +5,7 @@ import { Message, type Model } from "../model";
 import { dialog } from "./dialog";
 import {
     button,
+    copyLabel,
     emptyState,
     isBusy,
     listCard,
@@ -34,14 +35,9 @@ export const snippet = (h: H, model: Model, id: string, title: string, text: str
                 [h.Class("snippet-head")],
                 [
                     h.span([h.Class("muted small")], [title]),
-                    button(
-                        h,
-                        model.done[`copy:${id}`] ?? "Copy",
-                        Message.ClickedCopy({ id, text }),
-                        {
-                            aria: `Copy: ${title}`,
-                        },
-                    ),
+                    button(h, copyLabel(model, id), Message.ClickedCopy({ id, text }), {
+                        aria: `Copy: ${title}`,
+                    }),
                 ],
             ),
             h.pre([h.Class("snippet-body")], [h.code([], [text])]),
@@ -177,23 +173,29 @@ const createDialog = (h: H, model: Model): Html =>
 
 const connect = (h: H, model: Model): Html => {
     const url = `${origin()}/mcp`;
+    const signIn = model.instance?.agentSignIn !== false;
     const json = (server: unknown) => JSON.stringify({ mcpServers: { wakebird: server } }, null, 2);
     return section(
         h,
         {
             title: "Connect an agent",
-            description:
-                "Agents read your monitors, incidents and status pages. With write access they can also add, change, pause and delete monitors, channels and status pages: set up a whole site in one message. Signing in from the agent shows what it asks for before you allow it. A key reads only unless you make it Read and write.",
+            description: `Agents read your monitors, incidents and status pages. With write access they can also add, change, pause and delete monitors, channels and status pages: set up a whole site in one message. ${
+                signIn
+                    ? "Signing in from the agent shows what it asks for before you allow it."
+                    : "This server has no https, so an agent cannot sign in with your account: give it an API key. The key crosses your network unencrypted."
+            } A key reads only unless you make it Read and write.`,
         },
         [
             snippet(h, model, "mcp-url", "MCP server URL", url),
-            snippet(
-                h,
-                model,
-                "claude-code",
-                "Claude Code, signing in with your account",
-                `claude mcp add --transport http wakebird ${url}`,
-            ),
+            signIn
+                ? snippet(
+                      h,
+                      model,
+                      "claude-code",
+                      "Claude Code, signing in with your account",
+                      `claude mcp add --transport http wakebird ${url}`,
+                  )
+                : h.empty,
             snippet(
                 h,
                 model,
@@ -215,7 +217,14 @@ const connect = (h: H, model: Model): Html => {
                 "Claude Desktop: claude_desktop_config.json",
                 json({
                     command: "npx",
-                    args: ["-y", "mcp-remote", url, "--header", "Authorization:${WAKEBIRD_KEY}"],
+                    args: [
+                        "-y",
+                        "mcp-remote",
+                        url,
+                        ...(signIn ? [] : ["--allow-http"]),
+                        "--header",
+                        "Authorization:${WAKEBIRD_KEY}",
+                    ],
                     env: { WAKEBIRD_KEY: "Bearer YOUR_API_KEY" },
                 }),
             ),

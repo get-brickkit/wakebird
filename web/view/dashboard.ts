@@ -39,6 +39,7 @@ import { icon } from "./icons";
 import { LOCATION_STATUS } from "./locations";
 import { shell } from "./shell";
 import {
+    copyLabel,
     badge,
     button,
     checks,
@@ -375,12 +376,7 @@ const copyable = (
                 [h.Class("snippet-head")],
                 [
                     h.span([h.Class("muted small")], [title]),
-                    button(
-                        h,
-                        model.done[`copy:${id}`] ?? "Copy",
-                        Message.ClickedCopy({ id, text }),
-                        { aria },
-                    ),
+                    button(h, copyLabel(model, id), Message.ClickedCopy({ id, text }), { aria }),
                 ],
             ),
             h.pre([h.Class("snippet-body")], [h.code([], [text])]),
@@ -466,8 +462,7 @@ const badgesCard = (h: H, model: Model, m: MonitorView): Html =>
                                           ),
                                           button(
                                               h,
-                                              model.done[`copy:badge:${kind}:${m.id}:${b.url}`] ??
-                                                  "Copy",
+                                              copyLabel(model, `badge:${kind}:${m.id}:${b.url}`),
                                               Message.ClickedCopy({
                                                   id: `badge:${kind}:${m.id}:${b.url}`,
                                                   text: b[kind],

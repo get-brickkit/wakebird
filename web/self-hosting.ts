@@ -25,7 +25,7 @@ The install script writes these to \`~/wakebird/.env\`. On a platform, set them 
 | Variable | Needed | What it does |
 | --- | --- | --- |
 | \`AUTH_SECRET\` | Yes | 32 or more random characters. It signs sessions and seals the saved mail password, so keep it with your backups. |
-| \`BASE_URL\` | Yes, unless \`http://localhost:8080\` | The address you open in the browser. Sign-in is refused from any other origin. Use the https:// address of your proxy. |
+| \`BASE_URL\` | Yes, unless \`http://localhost:8080\` | The address you open in the browser. Sign-in is refused from any other origin. Use the https:// address of your proxy. A plain http:// address works too, [with limits](/guides/deploy-docker#without-https). |
 | \`DATABASE_URL\` | On a platform | Your Postgres. The \`compose.yml\` of the install script sets it to its own database, and ignores a value in \`.env\`. For one on another machine, add \`?sslmode=verify-full\`: see [encrypt the database connection](/docs/configuration#encrypt-the-database-connection). |
 | \`ADMIN_EMAIL\`, \`ADMIN_PASSWORD\` | No | For scripted installs: makes the first account at startup, instead of the setup link. Ignored once an account exists. |
 | \`ADMIN_ORG_NAME\` | No | The team's name for that account. My team by default. |
@@ -134,6 +134,23 @@ https:// {
 \`\`\`
 
 Make sure the proxy passes the visitor's address in \`x-forwarded-for\`, so the limits on sign-in and on status page passwords apply per visitor. Caddy does this by default.
+
+## Without https
+
+On a home or company network you can leave https out. Set \`BASE_URL\` to the address that people open, such as \`http://192.168.1.50:8080\`. Sign-in, monitors, alerts, status pages, invitations, the REST API and agents with an API key work.
+
+Two things need https, except on localhost:
+
+- **Signing in from an agent (MCP).** Give the agent an [API key](/docs/mcp#use-an-api-key) instead.
+- **Passkeys.** Browsers allow them only on a secure page, so the app does not offer them.
+
+Google also refuses a plain http address for its sign-in.
+
+Passwords, sessions and API keys then cross your network unencrypted, and anyone on it could read them. Do not do this on the internet.
+
+\`BASE_URL\` must be what stands in the browser's address bar. With a proxy that serves https, set it to the https:// address, or sign-in is refused.
+
+To move to https later, change \`BASE_URL\` and restart. Agents can then sign in and passkeys work, with nothing to change in the database. Everyone signs in again once. Change the server's address in your agents, in scripts that use the API, in push monitors and at your locations.
 
 ## Upgrading
 

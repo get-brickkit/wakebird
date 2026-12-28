@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import "../_brick/services.gen";
 import { appLayer } from "./app-layer";
+import { agentsSignIn } from "./auth";
 import { bootstrapAdmin, issueSetupLink } from "./bootstrap";
 import { clientIp } from "./client-ip";
 import { mountEndpoints, staticDirFromEnv } from "./endpoints";
@@ -59,11 +60,21 @@ const noPages = Layer.effectDiscard(
     }),
 );
 
+const plainHttp = Layer.effectDiscard(
+    Effect.gen(function* () {
+        const { baseURL } = yield* Settings;
+        if (!agentsSignIn(baseURL))
+            console.warn(
+                `[uptime] BASE_URL is ${new URL(baseURL).origin}, without https. Passkeys and signing in from an agent (MCP) are off, and passwords cross the network unencrypted. The rest works, MCP with an API key too.`,
+            );
+    }),
+);
+
 const app = Brick.App({
     services: [uptime],
     storage: cache,
     clientIp,
-    layer: Layer.provideMerge(Layer.merge(firstUser, noPages), live),
+    layer: Layer.provideMerge(Layer.mergeAll(firstUser, noPages, plainHttp), live),
     config: { databaseUrl },
     events: { dispatch: { intervalMs: 500 } },
     requestLogging: false,

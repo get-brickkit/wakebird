@@ -26,7 +26,7 @@ import {
 import { badgeInvitation, badgeSnippets, certNote } from "../web/domain";
 import { pageSettingsPayload } from "../web/forms";
 import { DEFAULT_LOOK } from "../web/shared/designs";
-import { heartbeatBar, responseChart } from "../web/view/ui";
+import { copyLabel, heartbeatBar, responseChart } from "../web/view/ui";
 import { home, monitor as monitorPage } from "../web/view/dashboard";
 import type { MonitorView, StatusPage } from "../web/schemas";
 
@@ -119,6 +119,7 @@ const instance = {
     appUrl: "https://app.test",
     domainSlug: null,
     passwordSignIn: true,
+    agentSignIn: true,
     providers: [],
 };
 describe("a visitor who tries too often", () => {
@@ -170,6 +171,7 @@ describe("routes and the first screen", () => {
                 appUrl: "https://app.test",
                 domainSlug: null,
                 passwordSignIn: true,
+                agentSignIn: true,
                 providers: [],
             },
         };
@@ -193,6 +195,7 @@ describe("routes and the first screen", () => {
                 appUrl: "https://app.test",
                 domainSlug: null,
                 passwordSignIn: true,
+                agentSignIn: true,
                 providers: [],
             },
         };
@@ -214,6 +217,7 @@ describe("custom domains", () => {
                     appUrl: "https://app.test",
                     domainSlug: "acme",
                     passwordSignIn: true,
+                    agentSignIn: true,
                     providers: [],
                 },
                 policy: true,
@@ -234,6 +238,7 @@ describe("custom domains", () => {
             appUrl: "http://localhost",
             domainSlug: null,
             passwordSignIn: true,
+            agentSignIn: true,
             providers: [],
         });
         expect(screenOf(signedIn({ route, instance: instance("cloud") }))).toBe("Landing");
@@ -2040,6 +2045,15 @@ describe("API keys and agents", () => {
         expect(update(r.model, Message.CompletedCopy({ id: "curl" })).model.done["copy:curl"]).toBe(
             "Copied",
         );
+        const refused = Message.FailedRequest({
+            scope: "copy:curl",
+            error: "no",
+            unauthorized: false,
+        });
+        const { model } = update(r.model, refused);
+        expect(copyLabel(model, "curl")).toBe("Not copied");
+        const again = update(model, Message.ClickedCopy({ id: "curl", text: "curl ..." }));
+        expect(copyLabel(again.model, "curl")).toBe("Copy");
     });
 
     it("answers a client's consent request, then follows Better Auth back to it", () => {
@@ -2323,6 +2337,7 @@ describe("first account setup", () => {
         appUrl: "https://app.test",
         domainSlug: null,
         passwordSignIn: true,
+        agentSignIn: true,
         providers: [],
     });
     const signedOut = (route: ModelType["route"], setupNeeded: boolean): ModelType => ({

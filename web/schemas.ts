@@ -27,6 +27,8 @@ export const Instance = Schema.Struct({
     appUrl: Schema.String,
     domainSlug: Schema.NullOr(Schema.String),
     passwordSignIn: Schema.Boolean,
+    /** False on a plain http address: an agent then needs an API key. */
+    agentSignIn: Schema.Boolean,
     providers: Schema.Array(
         Schema.Struct({
             id: Schema.String,

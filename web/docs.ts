@@ -872,6 +872,8 @@ Every answer is JSON and times are ISO 8601. A missing, wrong, revoked or expire
 
 ### Sign in with OAuth
 
+This needs a server with https. On a plain http address other than localhost it is off, and you use an API key instead, as below.
+
 The agent finds the server by itself, registers, and sends you to sign in and then to a screen where you allow it. For Claude Code:
 
 \`\`\`sh
@@ -886,7 +888,7 @@ Then run \`/mcp\` inside Claude Code and sign in.
 
 ### Use an API key
 
-Make a key with Read and write access (see [API keys and REST API](/docs/api)), then:
+This works on every server, with or without https. Make a key with Read and write access (see [API keys and REST API](/docs/api)), then:
 
 \`\`\`sh
 claude mcp add --transport http wakebird https://uptime.example.com/mcp --header "Authorization: Bearer uk_..."
@@ -898,7 +900,7 @@ For Cursor, add this to \`.cursor/mcp.json\`:
 {"mcpServers": {"wakebird": {"url": "https://uptime.example.com/mcp", "headers": {"Authorization": "Bearer uk_..."}}}}
 \`\`\`
 
-Claude Desktop reaches a remote server through \`mcp-remote\`. Settings, then API keys, has a snippet for each client with your server's address filled in.
+Claude Desktop reaches a remote server through \`mcp-remote\`. Settings, then API keys, has a snippet for each client with your server's address filled in. On a plain http address, \`mcp-remote\` also needs \`--allow-http\`, and the snippet has it.
 
 ## Read and write
 
@@ -1039,7 +1041,7 @@ Set variables in the environment of the process. The install script writes them 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | \`AUTH_SECRET\` | Made for you in development | Signs sessions and seals the saved mail password. 32 or more characters. Required when \`NODE_ENV=production\`. Keep it with your backups |
-| \`BASE_URL\` | \`http://localhost:5179\` (Docker: \`http://localhost:8080\`) | The address you open in the browser. Sign-in is refused from any other origin. Use the https address of your proxy |
+| \`BASE_URL\` | \`http://localhost:5179\` (Docker: \`http://localhost:8080\`) | The address you open in the browser. Sign-in is refused from any other origin. Use the https address of your proxy. A plain http address works too, [with limits](/guides/deploy-docker#without-https) |
 | \`DATABASE_URL\` | \`postgresql://localhost:5432/uptime_kit\` | Postgres. The compose file sets it. The path names the database. \`?database=\` is ignored, with a warning in the log. For a database on another machine, [encrypt the connection](/docs/configuration#encrypt-the-database-connection) |
 
 If \`AUTH_SECRET\` changes, everyone signs in again, and the mail password saved under Settings, Mail has to be entered again. Visitors enter the password of a locked status page again. Links in mails that subscribers already have stop working, the unsubscribe link included. API keys keep working, and agents that signed in renew their access themselves, or ask you to sign in again. Nothing is deleted: put the old secret back, and the old sign-ins work again, and so does a mail password that you did not enter again.

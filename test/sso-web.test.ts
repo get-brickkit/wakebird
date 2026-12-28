@@ -36,6 +36,7 @@ const at = (
         appUrl: "https://app.test",
         domainSlug: null,
         passwordSignIn: true,
+        agentSignIn: true,
         providers: PROVIDERS,
         ...instance,
     },

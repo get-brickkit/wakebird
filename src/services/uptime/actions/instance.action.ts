@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
 import { oneOf } from "../shared";
+import { agentsSignIn } from "../../../auth";
 import { hasUser } from "../../../bootstrap";
 import { providersOf } from "../../../sso";
 import { Db, EDITIONS, Settings } from "../context";
@@ -24,6 +25,7 @@ export const instance = uptime.action({
         domainSlug: Schema.NullOr(Schema.String),
         setupNeeded: Schema.Boolean,
         passwordSignIn: Schema.Boolean,
+        agentSignIn: Schema.Boolean,
         providers: Schema.Array(
             Schema.Struct({
                 id: Schema.String,
@@ -46,6 +48,7 @@ export const instance = uptime.action({
             domainSlug,
             setupNeeded,
             passwordSignIn: sso.passwordSignIn,
+            agentSignIn: agentsSignIn(baseURL),
             providers: providersOf(sso),
         };
     },

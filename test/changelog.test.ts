@@ -43,6 +43,7 @@ const visitor = (edition?: "self-hosted"): ModelType => ({
               appUrl: "https://app.test",
               domainSlug: null,
               passwordSignIn: true,
+              agentSignIn: true,
               providers: [],
           }
         : null,
