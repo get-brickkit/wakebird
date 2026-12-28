@@ -36,6 +36,8 @@ export type { ImportReport, ImportSource, Plan } from "./import-plan";
 export const MAX_DB_BYTES = 50 * 1024 * 1024;
 export const MAX_TEXT_BYTES = 5 * 1024 * 1024;
 const PLAN_TTL_MS = 30 * 60_000;
+/** Short, for a server that ended in the middle. Two at once create nothing twice: their rows have the same ids. */
+const LOCK_TTL_MS = 2 * 60_000;
 
 export interface ImportInput {
     source: ImportSource;
@@ -434,46 +436,42 @@ export function createImporter({
         confirm: async (ctx: ApplyContext, token: string) => {
             const place = key(ctx.orgId, token);
             const lock = `${place}:running`;
-            if (!(await ask(store.putIfAbsent(lock, "1", PLAN_TTL_MS))).stored)
+            if (!(await ask(store.putIfAbsent(lock, "1", LOCK_TTL_MS))).stored)
                 throw new ApiError(
                     409,
                     "conflict",
                     "This import is still running. Look at your monitors in a minute, before you import the file again.",
                 );
-            const kept = await ask(
-                store.get(place).pipe(Effect.tapError(() => Effect.ignore(store.delete(lock)))),
-            );
-            if (!kept) {
-                await ask(store.delete(lock));
-                throw new ApiError(
-                    404,
-                    "not_found",
-                    "That preview has expired. Upload the file again.",
-                );
-            }
-            const plan = JSON.parse(kept) as KeptPlan;
             try {
-                // Monitors, pages and windows may have changed since the preview, or since the import stopped.
-                const now = await comparePlan(db, ctx.orgId, plan);
-                const report = await applyImport({ ...now, made: plan.made }, ctx);
-                // If the store fails now, the lock stays. So it is not run again.
-                await ask(
-                    store.delete(place).pipe(Effect.andThen(store.delete(lock)), Effect.ignore),
-                );
-                return report;
-            } catch (cause) {
-                if (cause instanceof Stopped) {
-                    plan.made = cause.made;
-                    await ask(store.put(place, JSON.stringify(plan), PLAN_TTL_MS));
+                const kept = await ask(store.get(place));
+                if (!kept)
+                    throw new ApiError(
+                        404,
+                        "not_found",
+                        "That preview has expired. Upload the file again.",
+                    );
+                const plan = JSON.parse(kept) as KeptPlan;
+                try {
+                    // Monitors, pages and windows may have changed since the preview, or since the import stopped.
+                    const now = await comparePlan(db, ctx.orgId, plan);
+                    const report = await applyImport({ ...now, made: plan.made }, ctx);
+                    await ask(Effect.ignore(store.delete(place)));
+                    return report;
+                } catch (cause) {
+                    if (cause instanceof Stopped) {
+                        plan.made = cause.made;
+                        await ask(store.put(place, JSON.stringify(plan), PLAN_TTL_MS));
+                    }
+                    if (isRefusal(cause)) throw cause;
+                    console.error("[import] stopped:", rootOf(cause));
+                    throw new ApiError(
+                        503,
+                        "unavailable",
+                        `The database did not answer, so the import stopped. ${soFar(plan)} Press Import now again in a minute: it goes on from there, and creates nothing twice.`,
+                    );
                 }
-                await ask(store.delete(lock));
-                if (isRefusal(cause)) throw cause;
-                console.error("[import] stopped:", rootOf(cause));
-                throw new ApiError(
-                    503,
-                    "unavailable",
-                    `The database did not answer, so the import stopped. ${soFar(plan)} Press Import now again in a minute: it goes on from there, and creates nothing twice.`,
-                );
+            } finally {
+                await ask(Effect.ignore(store.delete(lock)));
             }
         },
     };

@@ -270,7 +270,7 @@ const previewView = (h: H, model: Model, p: ImportPreview): Html => {
         {
             title: "Ready to import",
             variant: "card",
-            description: `${count(c.monitors, "monitor")}, ${count(c.channels, "channel")}, ${count(c.pages, "page")} and ${count(c.windows, "window")}${c.historyDays > 0 ? `, with ${count(c.historyDays, "day")} of history` : ""}. Nothing has been created yet. Monitors that are already there are kept.`,
+            description: `${count(c.monitors, "monitor")}, ${count(c.channels, "channel")}, ${count(c.pages, "page")} and ${count(c.windows, "window")}${c.historyDays > 0 ? `, with ${count(c.historyDays, "day")} of history` : ""}. Nothing is created before you press Import now. Monitors that are already there are kept.`,
         },
         [
             leftOut(h, "Left out", p.skipped),

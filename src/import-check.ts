@@ -391,10 +391,8 @@ export async function comparePlan(db: any, orgId: string, plan: ReadyPlan): Prom
             })
             .from(statusPages)
             .where(eq(statusPages.orgId, orgId));
-        const isThere = new Set(there.map((row) => row.id));
+        const byId = new Map(there.map((row) => [row.id, row]));
         pages = pages.flatMap((p) => {
-            // Made before the import was stopped.
-            if (isThere.has(p.id)) return [p];
             const known = shownThere.get(p.ref ?? "");
             /** Visitors of the page that an earlier import made see its name and its maintenance already. */
             const seen = new Set(
@@ -418,6 +416,15 @@ export async function comparePlan(db: any, orgId: string, plan: ReadyPlan): Prom
                 });
                 return false;
             };
+            const made = byId.get(p.id);
+            if (made) {
+                // Made before the import was stopped. It only says again which lines it left out.
+                const shown = new Set(idsOn(made));
+                refsOf(p)
+                    .filter((ref) => !shown.has(idOf(ref)))
+                    .forEach(isFit);
+                return [p];
+            }
             const groups = p.groups
                 .map((g) => ({ ...g, monitorRefs: g.monitorRefs.filter(isFit) }))
                 .filter((g) => g.monitorRefs.length > 0);

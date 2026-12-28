@@ -188,8 +188,9 @@ describeDatabase("an import that stops because the database fails", () => {
         const { preview, apply } = importsOf(x, ann);
         const { token } = await preview({ source: "uptime-kuma", file: file("a.example.com") });
         await x.db.execute(sql`ALTER TABLE status_pages ADD CONSTRAINT never CHECK (title = '')`);
-        const report = await apply(token);
-        await x.db.execute(sql`ALTER TABLE status_pages DROP CONSTRAINT never`);
+        const report = await apply(token).finally(() =>
+            x.db.execute(sql`ALTER TABLE status_pages DROP CONSTRAINT never`),
+        );
         expect(report.created).toEqual({ monitors: 3, channels: 1, pages: 0, windows: 2 });
         expect(report.errors).toMatchObject([{ kind: "page", name: "Status" }]);
         // The errors around the one of Postgres repeat the query and its values.
@@ -414,5 +415,57 @@ describeDatabase("an import that stops because the database fails", () => {
             await crudOf(ann, resource).create({ ...body, id, newId: id });
             expect((await crudOf(ann, resource).get(id)).status).toBe(404);
         }
+    });
+
+    it("names the lines that its page left out again, when it stops after the page", async () => {
+        const x = await open({ maxConnections: 1 });
+        const who = await x.signUp();
+        await who.call("/api/uptime/monitor", {
+            name: "PRIVATE",
+            url: "https://site.example.com/",
+        });
+        const mock = await failingAt(x, who, (name) => name === "maintenance.create", false);
+        const importer = createImporter({
+            db: mock.db,
+            net,
+            baseURL: "http://localhost:5179",
+            store: Brick.Storage({ driver: Brick.memory() }),
+        });
+        const ctx = { call: mock.call, orgId: who.orgId };
+        const bytes = file("a.example.com");
+        const { token } = await importer.preview(who.orgId, { source: "uptime-kuma", bytes });
+        await expect(importer.confirm(ctx, token)).rejects.toThrow("did not answer");
+        mock.mend();
+        const { skipped } = await importer.confirm(ctx, token);
+        expect(skipped.filter((s) => s.kind === "line").map((s) => s.name)).toEqual([
+            "Site (Status)",
+        ]);
+    });
+
+    it("creates everything once also when two run at the same time after all", async () => {
+        const x = await open({ maxConnections: 2 });
+        const who = await x.signUp();
+        const { call } = await failingAt(x, who, Infinity, false);
+        const store = Brick.Storage({ driver: Brick.memory() });
+        const importer = createImporter({
+            db: x.db,
+            net,
+            baseURL: "http://localhost:5179",
+            // As if the lock had ended.
+            store: {
+                get: store.get,
+                put: store.put,
+                delete: store.delete,
+                putIfAbsent: () => Effect.succeed({ stored: true }),
+            },
+        });
+        const ctx = { call, orgId: who.orgId };
+        const bytes = file("a.example.com");
+        const { token } = await importer.preview(who.orgId, { source: "uptime-kuma", bytes });
+        await Promise.all([importer.confirm(ctx, token), importer.confirm(ctx, token)]);
+        const counts = [monitors, channels, statusPages, maintenance].map(
+            async (table) => (await x.rows(table)).length,
+        );
+        expect(await Promise.all(counts)).toEqual([3, 1, 1, 2]);
     });
 });

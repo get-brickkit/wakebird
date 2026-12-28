@@ -258,7 +258,7 @@ describe("import page", () => {
             "1 monitor: ",
             "ssh endpoints are not supported",
             "broker",
-            "Nothing has been created yet",
+            "Nothing is created before you press Import now",
         ])
             expect(text).toContain(word);
         const applied = update(loaded, Message.ClickedImportApply());

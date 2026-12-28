@@ -6,7 +6,7 @@ import { jsonQueryError } from "../src/logic";
 import { maintenance, monitors, statusPages } from "../src/schema";
 import { matchMonitors } from "../src/same-monitor";
 import { describeDatabase } from "./db";
-import { dbOf, fakeNet, importsOf, open, type ImportForm } from "./helpers";
+import { dbOf, fakeNet, importsOf, open, type ImportForm, unhurried } from "./helpers";
 
 type Row = Record<string, unknown>;
 type File = ImportForm;
@@ -471,7 +471,10 @@ describe("Gatus: what was said wrong without a word", () => {
         expect(plan.skipped).toEqual([]);
         const { jsonOp, jsonExpected } = plan.monitors[0]!.spec;
         const fits = async (x: string) =>
-            !(await jsonQueryError(JSON.stringify({ x }), "x", jsonOp!, jsonExpected!));
+            !(await unhurried(
+                () => jsonQueryError(JSON.stringify({ x }), "x", jsonOp!, jsonExpected!),
+                (error) => error?.includes("was stopped") ?? false,
+            ));
         expect([await fits("*"), await fits("2*"), await fits("22")]).toEqual([true, true, false]);
     });
 
