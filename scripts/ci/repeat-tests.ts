@@ -33,9 +33,13 @@ while (done < rounds && !failed) {
     const left = started + limitMs - Date.now();
     if (left <= 0) break;
     const round = Bun.spawn([process.execPath, runner, ...files], {
-        stdout: "inherit",
-        stderr: "inherit",
+        stdout: "pipe",
+        stderr: "pipe",
     });
+    const said = Promise.all([
+        new Response(round.stdout).text(),
+        new Response(round.stderr).text(),
+    ]);
     let late = false;
     const timer = setTimeout(() => {
         late = true;
@@ -43,7 +47,10 @@ while (done < rounds && !failed) {
     }, left);
     const code = await round.exited;
     clearTimeout(timer);
+    const output = (await said).join("");
+    // A round that was cut off calls its files failed.
     if (late) break;
+    console.log(output);
     if (code === 0) done++;
     else failed = true;
 }
