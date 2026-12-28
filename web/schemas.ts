@@ -230,6 +230,7 @@ export const Window = Schema.Struct({
     activeUntil: Schema.NullOr(Schema.String),
     active: Schema.Boolean,
     activatedAt: Schema.Number,
+    showOnStatusPages: Schema.Boolean,
     monitorIds: Schema.Array(Schema.String),
 });
 export type Window = typeof Window.Type;
@@ -311,7 +312,13 @@ export const ImportPreview = Schema.Struct({
     pages: Schema.Array(
         Schema.Struct({ title: Schema.String, groups: Schema.Number, domain: Schema.String }),
     ),
-    windows: Schema.Array(Schema.Struct({ title: Schema.String, kind: Schema.String })),
+    windows: Schema.Array(
+        Schema.Struct({
+            title: Schema.String,
+            kind: Schema.String,
+            showOnStatusPages: Schema.Boolean,
+        }),
+    ),
     warnings: Schema.Array(Schema.String),
     skipped: Schema.Array(
         Schema.Struct({ kind: Schema.String, name: Schema.String, reason: Schema.String }),

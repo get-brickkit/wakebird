@@ -6,7 +6,7 @@ export const recentChangesTool = uptime.tool(
     read({
         name: "recent_changes",
         description:
-            "State changes since a time, newest first: down, up, maintenance_started and maintenance_ended, each with the monitor. Call it on an interval with the time of your last call to notice what changed.",
+            "State changes since a time, newest first: down, up, maintenance_started and maintenance_ended, each with the monitor. Maintenance has showOnStatusPages: false means that visitors of status pages do not see it. Call it on an interval with the time of your last call to notice what changed.",
         input: Schema.Struct({
             since: Schema.String.check(Schema.isMaxLength(40)).annotate({
                 description: "ISO 8601 time, such as 2026-01-31T12:00:00Z",

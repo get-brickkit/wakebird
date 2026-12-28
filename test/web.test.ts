@@ -87,6 +87,7 @@ const monitor = (id: string, extra: Partial<MonitorView> = {}): MonitorView => (
     failures: 0,
     retries: 1,
     maintenance: false,
+    privateMaintenance: false,
     downSince: null,
     last: {
         ok: true,
@@ -1349,6 +1350,13 @@ describe("forms", () => {
         expect(
             windowPayload({ "win.title": "t", "win.start": start, "win.end": end }, {}),
         ).toMatchObject({ ok: false });
+        const shown = (value?: string) =>
+            windowPayload(
+                { "win.title": "t", "win.kind": "manual", ...(value && { "win.shown": value }) },
+                { "win.monitors": ["a"] },
+            );
+        expect(shown()).toMatchObject({ value: { showOnStatusPages: true } });
+        expect(shown("no")).toMatchObject({ value: { showOnStatusPages: false } });
         expect(fromLocalInput(toLocalInput(1_700_000_000_000))).toBe(
             Math.floor(1_700_000_000_000 / 60_000) * 60_000,
         );
@@ -1387,6 +1395,7 @@ describe("forms", () => {
                 title: "t",
                 kind: "weekly",
                 monitorIds: ["a"],
+                showOnStatusPages: true,
                 startTime: "03:15",
                 durationMin: 60,
                 timezone: "Europe/Berlin",
@@ -1409,7 +1418,7 @@ describe("forms", () => {
         ).toMatchObject({ ok: false });
         expect(windowPayload({ "win.title": "t", "win.kind": "manual" }, monitors)).toEqual({
             ok: true,
-            value: { title: "t", kind: "manual", monitorIds: ["a"] },
+            value: { title: "t", kind: "manual", monitorIds: ["a"], showOnStatusPages: true },
         });
     });
 

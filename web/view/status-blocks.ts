@@ -12,7 +12,7 @@ const STATE_LABEL: Record<string, [Tone, string]> = {
     pending: ["idle", "Waiting"],
     unchecked: ["warn", "Not checked"],
     paused: ["idle", "Paused"],
-    unknown: ["idle", "No data"],
+    unknown: ["idle", "Unknown"],
     maintenance: ["maintenance", "Maintenance"],
 };
 
@@ -79,10 +79,9 @@ export const sentence = (page: PublicPage): string => {
         const lost = all
             .filter((m) => m.state === (nodata ? "unknown" : "unchecked"))
             .map((m) => m.name);
-        const what = nodata
-            ? `${lost.length === 1 ? "has" : "have"} no data`
-            : `${lost.length === 1 ? "is" : "are"} not being checked`;
-        return `${lost.length} of ${all.length} services ${what} right now: ${names(lost)}.`;
+        return nodata
+            ? `The state of ${lost.length} of ${all.length} services is not known right now: ${names(lost)}.`
+            : `${lost.length} of ${all.length} services ${lost.length === 1 ? "is" : "are"} not being checked right now: ${names(lost)}.`;
     }
     return all.every((m) => m.state === "paused")
         ? "Checks are paused."
@@ -95,7 +94,7 @@ const HERO: Record<string, string> = {
     outage: "Nothing is working right now",
     maintenance: "Planned maintenance is under way",
     unchecked: "Some things are not being checked",
-    nodata: "There is no data for some things",
+    nodata: "The state of some things is not known",
     unknown: "Nothing to report yet",
 };
 

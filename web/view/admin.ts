@@ -1253,6 +1253,13 @@ const windowDialog = (h: H, model: Model, kind: string): Html =>
                           monitorChoices(model),
                           "Add a monitor first.",
                       ),
+                      selectField(h, model, {
+                          key: "win.shown",
+                          label: "Show on status pages",
+                          choices: YES_NO,
+                          fallback: "yes",
+                          hint: "Yes: visitors see the title and the times. No: only your team knows. A monitor that fails in the window is then “Unknown” to visitors, not down.",
+                      }),
                       problem(h, model, "form:window"),
                   ],
         footer: [
@@ -1299,6 +1306,9 @@ export const maintenance = (h: H, model: Model): Html => {
                                         .map((id) => names.get(id) ?? "a deleted monitor")
                                         .join(", "),
                                 ),
+                                ...(w.showOnStatusPages
+                                    ? []
+                                    : [meta(h, "Private: not on status pages")]),
                             ],
                             end: [
                                 pill(
@@ -1323,6 +1333,15 @@ export const maintenance = (h: H, model: Model): Html => {
                                         message: Message.ClickedToggleWindow({
                                             id: w.id,
                                             active: !w.active,
+                                        }),
+                                    },
+                                    {
+                                        label: w.showOnStatusPages
+                                            ? "Hide from status pages"
+                                            : "Show on status pages",
+                                        message: Message.ClickedShowWindow({
+                                            id: w.id,
+                                            showOnStatusPages: !w.showOnStatusPages,
                                         }),
                                     },
                                     {

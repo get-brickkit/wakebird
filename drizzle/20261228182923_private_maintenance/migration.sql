@@ -1,0 +1,1 @@
+ALTER TABLE "maintenance" ADD COLUMN "show_on_status_pages" boolean DEFAULT true NOT NULL;
