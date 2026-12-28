@@ -1,6 +1,6 @@
 import * as Brick from "@brickkit/core";
 import * as PgConnection from "@effect/sql-pg/PgConnection";
-import { Cause, Effect, Queue, Schema, type Redacted } from "effect";
+import { Cause, Deferred, Effect, Queue, Schema, type Redacted } from "effect";
 import { describeDuration } from "./notify";
 import type { DatabaseTls } from "./pg";
 import { hearAgain } from "./silence";
@@ -14,6 +14,9 @@ const POOL_SIZE = 10;
 /** Since when the database cannot be reached. One database for the whole process. */
 let since: number | null = null;
 export const isDatabaseGone = () => since !== null;
+let goes = Deferred.makeUnsafe<void>();
+/** Ends when the database goes: a check cannot be saved then, and one that hangs would hold up the return. */
+export const databaseGoes = Effect.suspend(() => Deferred.await(goes));
 
 export const DATABASE_GONE =
     "This server cannot reach its database right now. It goes on by itself when the database is back.";
@@ -100,6 +103,7 @@ export const watchDatabase = <R>(
     const lost = () => {
         if (since === null && !told) wentAt = Date.now();
         since ??= Date.now();
+        Deferred.doneUnsafe(goes, Effect.void);
         paused ??= events()
             .stop()
             .catch(() => {});
@@ -146,6 +150,7 @@ export const watchDatabase = <R>(
             }
             if (since !== null) hearAgain();
             since = null;
+            goes = Deferred.makeUnsafe<void>();
             // Brick does not start again before all it had in hand has ended.
             const stopped = paused;
             yield* Effect.promise(() => stopped).pipe(
@@ -204,7 +209,7 @@ export const watchDatabase = <R>(
                 Cause.hasInterruptsOnly(cause) || Cause.isTimeoutError(Cause.squash(cause))
                     ? gone(cause)
                     : // Maybe only this one was closed, or Postgres has no slot left for it.
-                      answers.pipe(Effect.catchCause(gone)),
+                      answers.pipe(Effect.andThen(back), Effect.catchCause(gone)),
             ),
             Effect.andThen(Effect.sleep(TRY_AGAIN_MS)),
             Effect.forever,

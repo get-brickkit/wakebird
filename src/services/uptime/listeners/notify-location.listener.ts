@@ -198,7 +198,8 @@ export const notifyLocation = uptime.listener({
             const mailer = yield* Mailer;
             const smtp = yield* Smtp;
             const configured = yield* q(() => smtp.configured());
-            const waitedMs = (yield* Clock.currentTimeMillis) - p.at;
+            // From its first try: while the server was off, nothing was tried.
+            const waitedMs = p.failing ? (yield* Clock.currentTimeMillis) - p.failing.since : 0;
             const got = (result: Part["result"]) => result === "sent" || result === "skipped";
             let partly = false;
             const keyOf = (owner: { id: string }) => `${delivery.deliveryId}:${owner.id}`;
@@ -275,7 +276,8 @@ export const notifyLocation = uptime.listener({
             if (delivery.attempt >= ALERT_ATTEMPTS)
                 return yield* Effect.fail(new NotifyFailed({ reason }));
             const at = (yield* Clock.currentTimeMillis) + mailBackoff(delivery.attempt);
-            yield* putBack(db, row, { at, counts: true, reason });
+            const failing = p.failing ?? { since: yield* Clock.currentTimeMillis, times: 1 };
+            yield* putBack(db, row, { at, counts: true, reason, set: { failing } });
             yield* Effect.logError(
                 `[uptime] Mail about a location not sent (attempt ${delivery.attempt}): ${reason}`,
             );

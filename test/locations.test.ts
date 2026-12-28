@@ -1851,7 +1851,7 @@ suite("a location that stops calling", () => {
         await x.app.events!.drain();
         expect(await failure()).toBeNull();
         await x.db.update(outbox).set({
-            payload: sql`${outbox.payload} || ${JSON.stringify({ at: Date.now() - 130_000 })}::jsonb`,
+            payload: sql`${outbox.payload} || ${JSON.stringify({ failing: { since: Date.now() - 130_000, times: 1 } })}::jsonb`,
         });
         await x.next();
         expect(await failure()).toMatchObject({ reason: "refused" });

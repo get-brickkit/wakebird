@@ -224,7 +224,11 @@ export const shell = (
                                 ? h.empty
                                 : h.p(
                                       [h.Class("banner problem"), h.Role("status")],
-                                      [`${model.errors[OUTAGE]} What you see here is from before.`],
+                                      [
+                                          model.monitorsLoaded
+                                              ? `${model.errors[OUTAGE]} What you see here is from before.`
+                                              : model.errors[OUTAGE],
+                                      ],
                                   ),
                             ...content,
                         ],

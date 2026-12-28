@@ -37,7 +37,7 @@ import {
     statusSubscribers,
 } from "./schema";
 import { makeClockJump } from "./clock-jump";
-import { isDatabaseGone } from "./outage";
+import { databaseGoes, isDatabaseGone } from "./outage";
 import { hearPushesAgain, hearsPushesFrom } from "./silence";
 import { CONFIRM_TTL_MS } from "./subscribers";
 import { reasonOf, type Alert, type Verdict } from "./alertmanager";
@@ -402,9 +402,12 @@ export function createChecks(deps: {
             : Effect.succeed(m.lastCheckedAt);
 
     const stopping = Deferred.makeUnsafe<void>();
-    /** Null: the server stops, and a check that it cuts off for that is no result. */
+    /** Null: the server stops or its database is gone, and a check that is cut off for that is no result. */
     const judgeUntilStop = (m: Target, now?: number) =>
-        Effect.raceFirst(Effect.as(Deferred.await(stopping), null), judge(m, now));
+        Effect.raceFirst(
+            Effect.as(Effect.raceFirst(Deferred.await(stopping), databaseGoes), null),
+            judge(m, now),
+        );
 
     /** Null when the server stopped before there was a result. */
     const checkMonitor = (m: MonitorRow, now = Date.now()) =>
@@ -832,7 +835,7 @@ export function createChecks(deps: {
                             Effect.sync(() => {
                                 // Said once, and not for each check that was running.
                                 if (isDatabaseGone()) return;
-                                console.error(`[uptime] check of ${m.name} broke:`, cause);
+                                console.error("[uptime] check of %s broke:", m.name, cause);
                             }),
                         ),
                     ),

@@ -2,7 +2,7 @@ import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { describe, expect, it } from "bun:test";
 import { Effect, Exit, Layer, Redacted, Scope } from "effect";
 import { makeClockJump } from "../src/clock-jump";
-import { isDatabaseGone, watchDatabase } from "../src/outage";
+import { databaseGoes, isDatabaseGone, watchDatabase } from "../src/outage";
 import { openDatabase } from "../src/pg";
 import { describeDatabase, TEST_DATABASE_URL } from "./db";
 import { until } from "./locations-system";
@@ -141,6 +141,46 @@ describeDatabase("the watch over the database", () => {
         expect(performance.now() - from).toBeLessThan(2000);
         await w.end();
     }, 60_000);
+
+    it("cuts off a check that hangs when the database goes, so that it does not hold up the return", async () => {
+        const hangs = Effect.runPromise(databaseGoes);
+        const w = await watched(() => hangs);
+        w.wire.deaf();
+        await until("the work goes on", 45_000, async () => w.calls.includes("start"));
+        expect(w.calls).toEqual(["stop", "stopped", "start"]);
+        await w.end();
+    }, 60_000);
+
+    it("goes on when its pool answers, though its own session gets no slot", async () => {
+        const wire = await line();
+        const calls: string[] = [];
+        let isUp = true;
+        const scope = Scope.makeUnsafe();
+        const layer = watchDatabase(
+            Effect.succeed([
+                Effect.suspend(() => (isUp ? Effect.void : Effect.fail(new Error("away")))),
+            ]),
+            {
+                url: Effect.succeed(wire.url),
+                events: () => ({
+                    stop: async () => void calls.push("stop"),
+                    start: async () => void calls.push("start"),
+                }),
+            },
+        );
+        await Effect.runPromise(
+            Scope.provide(Layer.build(layer as never), scope) as Effect.Effect<unknown>,
+        );
+        await until("the watch has its session", 5000, async () => wire.pairs.length > 0);
+        await Bun.sleep(300);
+        isUp = false;
+        wire.close();
+        await until("it is lost", 5000, async () => isDatabaseGone());
+        isUp = true;
+        await until("the work goes on", 5000, async () => calls.includes("start"));
+        expect([calls, isDatabaseGone()]).toEqual([["stop", "start"], false]);
+        await Effect.runPromise(Scope.close(scope, Exit.void));
+    }, 20_000);
 
     it("ends the server when only its pool is silent, and new connections work", async () => {
         const wire = await line();
