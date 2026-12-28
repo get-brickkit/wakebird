@@ -121,10 +121,12 @@ async function shoot(browser: any, state: unknown, scheme: Scheme) {
         await page.evaluate("document.fonts.ready.then(() => null)");
         await page.waitForTimeout(500);
     };
+    // The browser writes WebP itself, so no other program is needed. In an empty page: the app's content policy
+    // would refuse the picture as a data address.
+    const converter = await open(100, 100);
     const save = async (page: any, name: string) => {
         const png: Buffer = await page.screenshot({ animations: "disabled" });
-        // The browser writes WebP itself, so no other program is needed.
-        const webp: string = await page.evaluate(
+        const webp: string = await converter.evaluate(
             async ([data, quality]: [string, number]) => {
                 const image = new Image();
                 image.src = `data:image/png;base64,${data}`;
