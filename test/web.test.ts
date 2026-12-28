@@ -1940,6 +1940,27 @@ describe("settings pages and the app frame", () => {
         });
     });
 
+    it("lists agents, asks before it signs one out, and loads the list again", () => {
+        const agent = { id: "c1", name: "<b>Helper</b>", write: true, since: 0 };
+        const route = AppRoute.Settings({ tab: "security" });
+        const listed = update(signedIn({ route }), Message.LoadedAgents({ agents: [agent] })).model;
+        const ask = { kind: "agent", id: "c1", name: '"<b>Helper</b>"' };
+        const asked = update(listed, Message.ClickedAskDelete(ask)).model;
+        const drawn = JSON.stringify(view(asked, Html.inertHtml as never).body);
+        expect(drawn).toContain("Read and write, since");
+        expect(drawn).toContain("This takes effect at once");
+        const sent = update(asked, Message.ConfirmedDelete());
+        expect(sent.commands?.[0]).toMatchObject({
+            args: { op: "signOutAgent", scope: "agents:list", payload: { id: "c1" } },
+        });
+        const gone = update(
+            sent.model,
+            Message.SucceededMutation({ op: "signOutAgent", scope: "agents:list" }),
+        );
+        expect(names(gone)).toContain("LoadAgents");
+        expect(gone.model.done["agents:list"]).toBe("Agent signed out.");
+    });
+
     it("folds the sidebar and keeps the choice, and the drawer closes on navigation", () => {
         const folded = update(signedIn(), Message.ToggledSidebar());
         expect(folded.model.collapsed).toBe(true);

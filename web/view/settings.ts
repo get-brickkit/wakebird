@@ -279,13 +279,76 @@ const sessions = (h: H, model: Model): Html =>
         saved(h, model, "form:sessions"),
     ]);
 
+const agents = (h: H, model: Model): Html =>
+    section(
+        h,
+        {
+            title: "Signed-in agents",
+            description:
+                "Agents you let use your account (MCP). They stay signed in when you sign out.",
+        },
+        [
+            model.agents === null
+                ? model.errors.agents
+                    ? h.p(
+                          [h.Class("banner problem"), h.Role("alert")],
+                          [`Could not load your agents: ${model.errors.agents}`],
+                      )
+                    : h.p([h.Class("muted"), h.Role("status")], ["Loading…"])
+                : listCard(
+                      h,
+                      "Signed-in agents",
+                      model.agents.map((a) =>
+                          listRow(h, a.id, {
+                              title: a.name ?? "Unnamed agent",
+                              meta: [
+                                  meta(
+                                      h,
+                                      `${a.write ? "Read and write" : "Read only"}, since ${dateTime(a.since)}`,
+                                  ),
+                              ],
+                              end: [
+                                  button(
+                                      h,
+                                      "Sign out",
+                                      Message.ClickedAskDelete({
+                                          kind: "agent",
+                                          id: a.id,
+                                          name: a.name ? `"${a.name}"` : "this agent",
+                                      }),
+                                      {
+                                          aria: `Sign out ${a.name ?? "unnamed agent"}`,
+                                          disabled: isBusy(model, "agents:list"),
+                                      },
+                                  ),
+                              ],
+                          }),
+                      ),
+                      emptyState(
+                          h,
+                          "No signed-in agents.",
+                          model.instance?.agentSignIn === false
+                              ? "Signing in from an agent needs https, and this server has a plain http address. Give the agent an API key instead."
+                              : "An agent that signs in with your account appears here. One that uses an API key does not.",
+                      ),
+                  ),
+            problem(h, model, "agents:list"),
+            saved(h, model, "agents:list"),
+        ],
+    );
+
 const security = (h: H, model: Model): Html => {
     // Someone who only ever signed in with a provider has no password to change.
     const hasPassword =
         passwordsOn(model) && (model.accounts?.some((a) => a.providerId === "credential") ?? true);
     return h.div(
         [h.Class("panel-stack")],
-        [passkeys(h, model), hasPassword ? password(h, model) : h.empty, sessions(h, model)],
+        [
+            passkeys(h, model),
+            hasPassword ? password(h, model) : h.empty,
+            sessions(h, model),
+            agents(h, model),
+        ],
     );
 };
 
@@ -397,7 +460,7 @@ const DESCRIPTIONS: Record<SettingsTab, (model: Model) => string> = {
     profile: () => "How you appear to the rest of your team.",
     team: (m) =>
         `${m.workspace?.org.name ?? "Your team"}. Everyone here sees the same monitors, channels and status pages.`,
-    security: () => "Passkeys, your password and where you are signed in.",
+    security: () => "Passkeys, your password, and where you and your agents are signed in.",
     "api-keys": () => "Keys for scripts and agents to read, or read and change, your monitors.",
     locations: () =>
         "Check your sites from other places too, to know whether one is down for everyone or only from one network.",

@@ -366,3 +366,97 @@ export function dbOf(tables: Record<string, Record<string, unknown>[]>): Uint8Ar
     db.close();
     return bytes;
 }
+
+const AGENT = {
+    redirect: "http://localhost:33418/callback",
+    resource: "http://localhost:5179/mcp",
+    verifier: "v".repeat(64),
+};
+type Opened = Awaited<ReturnType<typeof open>>;
+export interface Tokens {
+    access_token: string;
+    refresh_token: string;
+}
+
+let agents = 0;
+/** An agent that registers itself, as one on a laptop does. */
+export async function registerAgent(x: Opened, scope: string, name = "Test agent") {
+    const registered = await x.send(
+        "/api/auth/oauth2/register",
+        "POST",
+        {
+            client_name: name,
+            redirect_uris: [AGENT.redirect],
+            token_endpoint_auth_method: "none",
+            grant_types: ["authorization_code", "refresh_token"],
+            scope,
+        },
+        { "x-forwarded-for": `198.51.${++agents >> 8}.${agents & 255}` },
+    );
+    await expectStatus(registered, 201);
+    return ((await registered.json()) as { client_id: string }).client_id;
+}
+
+/** Sends a signed-in person's browser to the authorize address: to the consent page, or back to the agent. */
+export async function askPerson(x: Opened, user: Account, clientId: string, scope: string) {
+    const query = new URLSearchParams({
+        response_type: "code",
+        client_id: clientId,
+        redirect_uri: AGENT.redirect,
+        scope,
+        code_challenge: new Bun.CryptoHasher("sha256").update(AGENT.verifier).digest("base64url"),
+        code_challenge_method: "S256",
+        resource: AGENT.resource,
+        state: "s",
+    });
+    const asked = await user.raw(`/api/auth/oauth2/authorize?${query}`);
+    await expectStatus(asked, 302);
+    return new URL(asked.headers.get("location")!, "http://localhost:5179");
+}
+
+/** The person presses Allow. Answers with the code for the agent. */
+export async function allowAgent(user: Account, consentPage: URL): Promise<string> {
+    const allowed = await user.call<{ url: string }>("/api/auth/oauth2/consent", {
+        accept: true,
+        oauth_query: consentPage.search.slice(1),
+    });
+    return new URL(allowed.url).searchParams.get("code")!;
+}
+
+const askTokens = (x: Opened, body: Record<string, string>) =>
+    x.app.handle(
+        new Request("http://localhost/api/auth/oauth2/token", {
+            method: "POST",
+            headers: {
+                "content-type": "application/x-www-form-urlencoded",
+                origin: "http://localhost:5179",
+            },
+            body: new URLSearchParams({ ...body, resource: AGENT.resource }),
+        }),
+    );
+export const redeemCode = (x: Opened, clientId: string, code: string) =>
+    askTokens(x, {
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: AGENT.redirect,
+        client_id: clientId,
+        code_verifier: AGENT.verifier,
+    });
+export const refreshAgent = (x: Opened, clientId: string, token: string) =>
+    askTokens(x, { grant_type: "refresh_token", refresh_token: token, client_id: clientId });
+
+export async function signInAgent(x: Opened, user: Account, scope: string, name?: string) {
+    const clientId = await registerAgent(x, scope, name);
+    const code = await allowAgent(user, await askPerson(x, user, clientId, scope));
+    const answer = await redeemCode(x, clientId, code);
+    await expectStatus(answer, 200);
+    return { clientId, tokens: (await answer.json()) as Tokens };
+}
+
+export const callMcp = (x: Opened, token: string) =>
+    x.send(
+        "/mcp",
+        "POST",
+        { jsonrpc: "2.0", id: 1, method: "tools/list" },
+        { accept: "application/json, text/event-stream", authorization: `Bearer ${token}` },
+    );

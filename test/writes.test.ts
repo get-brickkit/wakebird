@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { describeDatabase } from "./db";
-import { expectStatus, open as openApp, type Account } from "./helpers";
+import { expectStatus, open as openApp, signInAgent, type Account } from "./helpers";
 import { channels } from "../src/schema";
 import { monitorFields, slugOf } from "../src/writes";
 import { claim } from "../src/sso";
@@ -488,77 +488,8 @@ describeDatabase("an HTTP request cannot act as an agent", () => {
     });
 });
 
-async function accessToken(x: Opened, user: Account, scope: string, ip: number) {
-    const redirect = "http://localhost:33418/callback";
-    const registered = await (
-        await x.send(
-            "/api/auth/oauth2/register",
-            "POST",
-            {
-                client_name: "Test agent",
-                redirect_uris: [redirect],
-                token_endpoint_auth_method: "none",
-                scope,
-            },
-            { "x-forwarded-for": `203.0.113.${ip}` },
-        )
-    ).json();
-    const verifier = "v".repeat(64);
-    const query = new URLSearchParams({
-        response_type: "code",
-        client_id: registered.client_id,
-        redirect_uri: redirect,
-        scope,
-        code_challenge: new Bun.CryptoHasher("sha256").update(verifier).digest("base64url"),
-        code_challenge_method: "S256",
-        resource: "http://localhost:5179/mcp",
-        state: "s",
-    });
-    const login = new URL(
-        (await x.send(`/api/auth/oauth2/authorize?${query}`, "GET")).headers.get("location")!,
-        "http://localhost:5179",
-    );
-    const signIn = await x.send(
-        "/api/auth/sign-in/email",
-        "POST",
-        {
-            email: user.email,
-            password: "correct horse battery",
-            oauth_query: login.search.slice(1),
-        },
-        { "x-forwarded-for": `203.0.113.${ip + 1}` },
-    );
-    const cookie = signIn.headers
-        .getSetCookie()
-        .map((c) => c.split(";")[0])
-        .join("; ");
-    const consentUrl = new URL((await signIn.json()).url, "http://localhost:5179");
-    const consent = await x.send(
-        "/api/auth/oauth2/consent",
-        "POST",
-        { accept: true, oauth_query: consentUrl.search.slice(1) },
-        { cookie },
-    );
-    const back = new URL((await consent.json()).url);
-    const exchange = await x.app.handle(
-        new Request("http://localhost/api/auth/oauth2/token", {
-            method: "POST",
-            headers: {
-                "content-type": "application/x-www-form-urlencoded",
-                origin: "http://localhost:5179",
-            },
-            body: new URLSearchParams({
-                grant_type: "authorization_code",
-                code: back.searchParams.get("code")!,
-                redirect_uri: redirect,
-                client_id: registered.client_id,
-                code_verifier: verifier,
-                resource: "http://localhost:5179/mcp",
-            }),
-        }),
-    );
-    return (await exchange.json()).access_token as string;
-}
+const accessToken = async (x: Opened, user: Account, scope: string) =>
+    (await signInAgent(x, user, scope)).tokens.access_token;
 
 describeDatabase("MCP writes over OAuth", () => {
     it("ends an agent's token with the consent behind it, as when an account changes hands", async () => {
@@ -577,8 +508,8 @@ describeDatabase("MCP writes over OAuth", () => {
                     },
                 )
             ).status;
-        const token = await accessToken(x, user, "monitors:read", 50);
-        const others = await accessToken(x, other, "monitors:read", 60);
+        const token = await accessToken(x, user, "monitors:read");
+        const others = await accessToken(x, other, "monitors:read");
         expect(await status(token)).toBe(200);
         await claim(x.db, user.id);
         expect(await status(token)).toBe(401);
@@ -610,13 +541,13 @@ describeDatabase("MCP writes over OAuth", () => {
                     )
                 ).json()
             ).result;
-        const reader = await accessToken(x, user, "monitors:read", 30);
+        const reader = await accessToken(x, user, "monitors:read");
         const refused = await call(reader);
         expect(refused.isError).toBe(true);
         expect(refused.content[0].text).toContain("monitors:write");
         expect(await x.rows((await import("../src/schema")).monitors)).toHaveLength(0);
 
-        const writer = await accessToken(x, user, "monitors:read monitors:write", 40);
+        const writer = await accessToken(x, user, "monitors:read monitors:write");
         const done = await call(writer);
         expect(done.isError).toBeUndefined();
         expect(JSON.parse(done.content[0].text).results[0]).toMatchObject({

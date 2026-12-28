@@ -491,6 +491,14 @@ export const LoadPasskeys = Command.define("LoadPasskeys", {
     ),
 });
 
+export const LoadAgents = Command.define("LoadAgents", {
+    messages: [Message.LoadedAgents, Message.FailedRequest],
+    execute: call(() => api().uptime.agents({})).pipe(
+        Effect.map((agents) => Message.LoadedAgents({ agents })),
+        Effect.catch(failed("agents")),
+    ),
+});
+
 export const LoadApiKeys = Command.define("LoadApiKeys", {
     args: { orgId: Schema.String },
     messages: [Message.LoadedApiKeys, Message.FailedRequest],
@@ -857,6 +865,7 @@ const mutations: Record<string, (p: any) => Promise<unknown>> = {
             throw error;
         }),
     revokeOthers: () => authRequest("revoke-other-sessions", {}),
+    signOutAgent: (p) => api().uptime.signOutAgent(p),
     revokeKey: ({ id }) => authRequest("api-key/delete", { keyId: id }),
     saveSmtp: (p) => api().uptime.saveSmtpSettings(p),
     setPageDomain: (p) => api().uptime.setPageDomain(p),

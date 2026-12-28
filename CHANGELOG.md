@@ -8,6 +8,22 @@ wakebird.dev/changelog is made from this file, without the unreleased text.
 
 ## Unreleased
 
+## Unreleased
+
+### 🕵️ See who has your keys, and take them back
+
+You let an agent use your account once, for five minutes, in spring. It is still here. Until now the app did not say
+so, and the way to end it was a statement in the database.
+
+Now Settings, Security has a list of your **Signed-in agents**: the name of each, whether it may read or also write,
+and since when. **Sign out** shows it the door:
+
+- **At once.** Its next request is refused, and so is a sign-in it had just started. To come back, it has to ask you.
+- **Only yours.** You see and end the agents you signed in, not those of your team, and an owner sees no more than you.
+- **API keys stay.** An agent that uses a key is not in the list. Revoke the key under Settings, API keys.
+
+An agent picks its own name, so a name proves nothing. If you do not know an agent in the list, sign it out.
+
 ## 0.2.5 (2026-12-28)
 
 **Wakebird now lets you in, lets you invite your friends, and lets you take our name off the door.**

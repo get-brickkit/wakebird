@@ -25,6 +25,7 @@ import {
     LoadSmtp,
     LoadMonitors,
     LoadOAuthClient,
+    LoadAgents,
     LoadPasskeys,
     LoadPublic,
     LoadPagePreview,
@@ -116,7 +117,7 @@ const tabCommands = (route: AppRoute) => {
     if (route._tag !== "Settings") return [];
     const tab = settingsTab(route);
     return [
-        ...(tab === "security" ? [LoadPasskeys()] : []),
+        ...(tab === "security" ? [LoadPasskeys(), LoadAgents()] : []),
         ...(tab === "security" || tab === "profile" ? [LoadAccounts()] : []),
     ];
 };
@@ -185,6 +186,7 @@ const noOrg = {
     creating: null,
     confirm: null,
     passkeys: null,
+    agents: null,
     accounts: null,
     smtp: null,
     invite: null,
@@ -327,6 +329,8 @@ const confirmed = (c: { kind: string; id: string }): Message => {
             return Message.ClickedConfirmRevoke({ id: c.id });
         case "passkey":
             return Message.ClickedDeletePasskey({ id: c.id });
+        case "agent":
+            return Message.ClickedSignOutAgent({ id: c.id });
         case "account":
             return Message.ClickedUnlink({ id: c.id });
         case "member":
@@ -364,6 +368,7 @@ const withAnswer = (model: Model, op: string, answer: unknown): Partial<Model> =
 const DONE: Record<string, string> = {
     updateProfile: "Name saved.",
     changePassword: "Password changed. Other devices are signed out.",
+    signOutAgent: "Agent signed out.",
     revokeOthers: "Signed out of your other sessions.",
     saveSmtp: "Mail settings saved.",
     updatePage: "Saved.",
@@ -880,6 +885,9 @@ export const update = (model: Model, message: Message): Result =>
             commands: [AnswerConsent({ accept })],
         }),
         CompletedOAuthStep: ({ href }) => ({ model, commands: [LoadHref({ href })] }),
+        LoadedAgents: ({ agents }) => ({
+            model: { ...model, agents, errors: withError(model, "agents", null) },
+        }),
         LoadedPasskeys: ({ passkeys }) => ({
             model: { ...model, passkeys, errors: withError(model, "passkeys", null) },
         }),
@@ -1408,6 +1416,7 @@ export const update = (model: Model, message: Message): Result =>
         SubmittedPassword: () =>
             submit(model, "form:password", "changePassword", passwordPayload(model.fields)),
         ClickedDeletePasskey: ({ id }) => mutate(model, "passkeys:list", "deletePasskey", { id }),
+        ClickedSignOutAgent: ({ id }) => mutate(model, "agents:list", "signOutAgent", { id }),
         ClickedUnlink: ({ id }) => mutate(model, "methods:list", "unlinkAccount", { id }),
         LoadedAccounts: ({ accounts }) => ({
             model: { ...model, accounts, errors: withError(model, "methods:list", null) },

@@ -10,23 +10,18 @@ import {
     type Caller,
     type ReadApi,
 } from "./api";
-import {
-    agentsSignIn,
-    MCP_SCOPE,
-    MCP_WRITE_SCOPE,
-    mcpResource,
-    NO_AGENT_SIGN_IN,
-    type Auth,
-} from "./auth";
+import { agentsSignIn, MCP_SCOPE, mcpResource, NO_AGENT_SIGN_IN, type Auth } from "./auth";
+import { MCP_WRITE_SCOPE } from "./agents";
 import { oauthConsent } from "./auth-schema";
 import { mcpCallers } from "./services/uptime/actor";
 
+/** What the person lets the agent do, or null when they signed it out since the token was made. */
 const consented = async (
     db: any,
     claims: { sub?: unknown; client_id?: unknown; iat?: unknown },
-) => {
+): Promise<string[] | null> => {
     const [consent] = await db
-        .select({ at: oauthConsent.createdAt })
+        .select({ at: oauthConsent.createdAt, scopes: oauthConsent.scopes })
         .from(oauthConsent)
         .where(
             and(
@@ -35,7 +30,9 @@ const consented = async (
             ),
         )
         .limit(1);
-    return consent !== undefined && Math.floor(consent.at.getTime() / 1000) <= Number(claims.iat);
+    return consent !== undefined && Math.floor(consent.at.getTime() / 1000) <= Number(claims.iat)
+        ? consent.scopes
+        : null;
 };
 
 const KEY_PREFIX = "uk_";
@@ -100,7 +97,8 @@ export function createApiRoutes({
               auth,
               async (request, claims) => {
                   // The token is signed and read without the database. It ends with the consent that it was made for.
-                  if (!(await consented(db, claims)))
+                  const allowed = await consented(db, claims);
+                  if (!allowed)
                       return errorResponse(401, "unauthorized", "Connect this agent again", {
                           "www-authenticate": 'Bearer realm="wakebird", error="invalid_token"',
                       });
@@ -110,7 +108,10 @@ export function createApiRoutes({
                   return orgId
                       ? serveMcp(request, {
                             orgId,
-                            write: scopes.includes(MCP_WRITE_SCOPE),
+                            // An older token may do more than the person allows now, and than their list of agents says.
+                            write:
+                                scopes.includes(MCP_WRITE_SCOPE) &&
+                                allowed.includes(MCP_WRITE_SCOPE),
                             actor: String(claims.sub),
                         })
                       : errorResponse(403, "forbidden", "This account has no team");
