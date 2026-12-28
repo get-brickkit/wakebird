@@ -84,6 +84,14 @@ the work. Now it comes along with Show on status pages off, and the preview name
 is private too, even if its monitors are on no page yet. If Uptime Kuma showed a window on some of the pages with its
 monitors but not on all, it is on none of them here, until you switch it on.
 
+### 🍽️ One word that weighed 2.9 MB
+
+Since 0.2.4 the program was 2.9 MB larger, and we did not know why. Now we do. An import note said "where you
+expect 1.1.1.1". The compiler saw the word "expect", took it for the test tool of the same name, and packed all of
+Bun's test runner, just in case. Your monitors never asked for it.
+
+It is out again and stays out, whatever our sentences say. The download is about 1.5 MB smaller.
+
 ### Before you upgrade
 
 The first start adds one column to the database, and that does not rewrite the table.
