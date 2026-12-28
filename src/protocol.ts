@@ -39,6 +39,11 @@ export const SyncRequest = Schema.Struct({
      * Optional, as servers and workers up to 0.2.1 do not know it. Why it crashed stays in the worker's log.
      */
     broken: Schema.optional(Schema.Array(Lease).check(Schema.isMaxLength(MAX_SLOTS))),
+    /**
+     * The leases of checks that a worker cut off because it stops. A server up to 0.3.0 ignores them, and waits for the
+     * worker until the round is over.
+     */
+    returned: Schema.optional(Schema.Array(Lease).check(Schema.isMaxLength(MAX_SLOTS))),
 });
 
 /** What only the server uses: it reads the status page of a provider itself. */

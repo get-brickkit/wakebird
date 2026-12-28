@@ -212,6 +212,8 @@ export const afterFailure = (
     /** In a message about many. Another one in it may be the reason, so this one does not get a time of its own. */
     among = false,
 ): Pick<Later, "counts" | "dead" | "set"> & { show?: boolean } => {
+    // Also when others got through: what the app cut off itself, the next start sends.
+    if (failed.some((e) => e.stopped)) return { counts: false, set: { notBefore: now } };
     if (typeof went === "object" || went === "rejected") return { counts: false };
     // The channel goes on without this one.
     const seen = asSeen(went, failing);
@@ -305,7 +307,8 @@ const waitForChannel = (
         now,
         among,
     );
-    return { ...after, at: Math.max(far, after.set?.notBefore ?? 0), reason };
+    const soon = failed.some((e) => e.stopped);
+    return { ...after, at: soon ? now : Math.max(far, after.set?.notBefore ?? 0), reason };
 };
 
 /** One alert about one monitor. */

@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { Effect } from "effect";
 import { examine, type Target } from "./check";
 import { errorMessage } from "./logic";
@@ -16,6 +17,8 @@ const REQUEST_TIMEOUT_MS = 15_000;
 const UNREACHABLE_MS = 2_000;
 /** A refusal that only a person can lift: asked again rarely, so the log stays readable. */
 const REFUSED_MS = 30_000;
+/** For each of the two last calls when it stops. Docker kills a container 10 seconds after it asks it to stop. */
+const STOP_MS = 3_000;
 
 export const targetOf = ({ monitor, checksCertificates }: Job): Target => ({
     ...monitor,
@@ -43,7 +46,17 @@ export async function runWorker(env: Record<string, string | undefined> = proces
         console.warn(
             "[worker] The server address is http://: the token and the headers of your monitors travel unencrypted. Use https://.",
         );
-    for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => process.exit(0));
+    const stopping = new AbortController();
+    const { signal: stopped } = stopping;
+    // A call that is under way at the stop may bring checks, which have to be given back, so it gets a moment.
+    const late = new AbortController();
+    for (const signal of ["SIGINT", "SIGTERM"] as const)
+        process.on(signal, () => {
+            // The second time, somebody is in a hurry.
+            if (stopped.aborted) process.exit(0);
+            stopping.abort();
+            setTimeout(() => late.abort(), STOP_MS);
+        });
 
     const net = defaultNet(env.UPTIME_ALLOW_PRIVATE_TARGETS === "1");
     const probes = probeLayer(net);
@@ -51,7 +64,7 @@ export async function runWorker(env: Record<string, string | undefined> = proces
 
     const finished: Result[] = [];
     const broken: string[] = [];
-    let running = 0;
+    const running = new Set<string>();
     let trouble = "";
     const say = (problem: string) => {
         if (problem !== trouble) console.error(`[worker] ${problem}`);
@@ -60,7 +73,7 @@ export async function runWorker(env: Record<string, string | undefined> = proces
 
     const run = async (job: Job) => {
         const { lease } = job;
-        running++;
+        running.add(lease);
         try {
             const outcome = await Effect.runPromise(
                 examine(targetOf(job)).pipe(Effect.provide(probes)),
@@ -70,35 +83,33 @@ export async function runWorker(env: Record<string, string | undefined> = proces
             console.error("[worker] A check broke:", cause);
             broken.push(lease);
         } finally {
-            running--;
+            running.delete(lease);
         }
     };
 
-    for (;;) {
+    const call = (body: Record<string, unknown>, signal: AbortSignal) =>
+        fetch(server + SYNC_PATH, {
+            method: "POST",
+            headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+            body: JSON.stringify({ protocol: PROTOCOL, ...body }),
+            redirect: "error",
+            signal,
+        });
+
+    while (!stopped.aborted) {
         const sending = finished.splice(0, MAX_SLOTS);
         const sendingBroken = broken.splice(0, MAX_SLOTS);
         const putBack = () => {
             finished.unshift(...sending);
             broken.unshift(...sendingBroken);
         };
-        const slots = MAX_SLOTS - running;
+        const slots = MAX_SLOTS - running.size;
         let waitMs = UNREACHABLE_MS;
         try {
-            const response = await fetch(server + SYNC_PATH, {
-                method: "POST",
-                headers: {
-                    "content-type": "application/json",
-                    authorization: `Bearer ${token}`,
-                },
-                body: JSON.stringify({
-                    protocol: PROTOCOL,
-                    slots,
-                    results: sending,
-                    broken: sendingBroken,
-                }),
-                redirect: "error",
-                signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-            });
+            const response = await call(
+                { slots, results: sending, broken: sendingBroken },
+                AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT_MS), late.signal]),
+            );
             if (response.ok) {
                 const answer = (await response.json()) as SyncResponse;
                 if (trouble) console.log("[worker] Connected again");
@@ -124,6 +135,18 @@ export async function runWorker(env: Record<string, string | undefined> = proces
             putBack();
             say(`Cannot reach ${server}: ${errorMessage(cause)}`);
         }
-        await Bun.sleep(waitMs);
+        await sleep(waitMs, undefined, { signal: stopped }).catch(() => {});
     }
+    // Without this word the server waits for these checks until their time is over.
+    const last = {
+        slots: 0,
+        results: finished.slice(-MAX_SLOTS),
+        broken: broken.slice(-MAX_SLOTS),
+        returned: [...running],
+    };
+    if (last.results.length + last.broken.length + last.returned.length > 0)
+        await call(last, AbortSignal.timeout(STOP_MS)).catch((cause) =>
+            console.error(`[worker] Could not give the checks back: ${errorMessage(cause)}`),
+        );
+    process.exit(0);
 }

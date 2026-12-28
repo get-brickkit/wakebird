@@ -1510,6 +1510,30 @@ describeDatabase("alerts in a storm", () => {
         expect((await s.channel("chat")).lastFailure).toBeNull();
     });
 
+    it("sends an alert again that a stop cut off on its last try", async () => {
+        for (const kind of ["webhook", "slack"] as const) {
+            const s = await storm({ hook: kind });
+            const service = s.services.hook!;
+            service.answer = () =>
+                service.calls > 1
+                    ? Effect.void
+                    : Effect.fail(
+                          new NotifyFailed({
+                              reason: "the app stopped before the answer",
+                              told: "maybe",
+                              stopped: true,
+                          }),
+                      );
+            await s.alert(await s.add(1));
+            await s.x.db.update(outbox).set({ attempts: 7 }).where(eq(outbox.listener, "notify"));
+            await s.x.settle();
+            const [row] = await s.alerts();
+            expect(row).toMatchObject({ status: "delivered", attempts: 8 });
+            expect(service.calls).toBe(2);
+            expect(await s.x.rows(notificationLog)).toHaveLength(1);
+        }
+    });
+
     it("loses and doubles nothing at a stop", async () => {
         const s = await storm({ hook: "webhook", chat: "slack" }, timer);
         for (const name of ["hook", "chat"]) s.services[name]!.answer = () => Effect.sleep(300);

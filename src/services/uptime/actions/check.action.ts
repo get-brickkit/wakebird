@@ -62,7 +62,13 @@ export const check = uptime.action({
                         "The locations have not all answered yet. The result appears on the monitor when they do.",
                 });
             outcome = verdict;
-        } else outcome = yield* checking.checkMonitor(found).pipe(Effect.orDie);
+        } else {
+            outcome = yield* checking.checkMonitor(found).pipe(Effect.orDie);
+            if (outcome === null)
+                return yield* new Brick.BadRequest({
+                    message: "The server is stopping, so there is no result. Try again soon.",
+                });
+        }
         return {
             ok: outcome.ok,
             status: outcome.status,

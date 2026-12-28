@@ -31,6 +31,8 @@ if (migrations) {
     await migrate(address, migrations, tls.ssl);
 }
 
+/** Docker kills a container 10 seconds after it asks it to stop. */
+const STOP_LIMIT_MS = 8_000;
 const live = appLayer();
 
 const firstUser = Layer.effectDiscard(
@@ -70,11 +72,29 @@ const plainHttp = Layer.effectDiscard(
     }),
 );
 
+/** Checks, alerts and mails end by themselves. This is for a backup, or a database that does not answer. */
+const lastResort = Brick.background(
+    "stop",
+    Effect.never.pipe(
+        Effect.ensuring(
+            Effect.sync(
+                () =>
+                    void setTimeout(() => {
+                        console.warn(
+                            "[uptime] Stopped before all work had ended. The next start goes on with it.",
+                        );
+                        process.exit(0);
+                    }, STOP_LIMIT_MS).unref(),
+            ),
+        ),
+    ),
+);
+
 const app = Brick.App({
     services: [uptime],
     storage: cache,
     clientIp,
-    layer: Layer.provideMerge(Layer.mergeAll(firstUser, noPages, plainHttp), live),
+    layer: Layer.provideMerge(Layer.mergeAll(firstUser, noPages, plainHttp, lastResort), live),
     config: { databaseUrl },
     events: { dispatch: { intervalMs: 500 } },
     requestLogging: false,

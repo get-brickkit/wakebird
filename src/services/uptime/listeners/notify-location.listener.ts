@@ -252,6 +252,11 @@ export const notifyLocation = uptime.listener({
         );
         const failed = results.filter((result) => typeof result !== "string");
         const reason = failed.map((result) => result.reason).join("; ");
+        if (failed.some((result) => result.stopped)) {
+            const at = yield* Clock.currentTimeMillis;
+            yield* putBack(db, row, { at, counts: false, reason });
+            return yield* Effect.interrupt;
+        }
         // An address that is refused for good counts as told.
         const again = failed.some((result) => !result.permanent);
         if (!channel) {

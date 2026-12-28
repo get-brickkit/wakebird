@@ -249,7 +249,8 @@ export function createRounds<J, E, R>(deps: {
     db: any;
     brickDb: Effect.Effect<any, never, Brick.DatabaseService<any>>;
     events: Brick.EventRefs<typeof uptimeEvents>;
-    judge: (m: Target) => Effect.Effect<Outcome, never, J>;
+    /** Null: the server stops, and has no result. */
+    judge: (m: Target) => Effect.Effect<Outcome | null, never, J>;
     record: (m: MonitorRow, outcome: Outcome, now: number) => Effect.Effect<Outcome, E, R>;
 }) {
     const { db, brickDb, events, judge, record } = deps;
@@ -333,6 +334,61 @@ export function createRounds<J, E, R>(deps: {
             ) as Effect.Effect<{ m: MonitorRow; outcome: Outcome } | null>;
             if (verdict) yield* record(verdict.m, verdict.outcome, roundAt);
         });
+
+    /** Takes a round back as if nobody had been asked, so that the monitor is due again at once. */
+    const withdraw = (monitorId: string, roundAt: number) =>
+        q(() =>
+            db.transaction(async (tx: any) => {
+                const open = await tx
+                    .update(monitors)
+                    .set({ roundAt: null, roundDeadline: null })
+                    .where(and(eq(monitors.id, monitorId), eq(monitors.roundAt, roundAt)))
+                    .returning({ id: monitors.id });
+                if (open.length === 0) return;
+                await tx
+                    .delete(locationChecks)
+                    .where(
+                        and(
+                            eq(locationChecks.monitorId, monitorId),
+                            eq(locationChecks.roundAt, roundAt),
+                        ),
+                    );
+            }),
+        );
+
+    /**
+     * A location stops and gives a check back. It is asked anew when it is there again, with all the time a check has.
+     * Others may have answered and wait for it, so a location that restarts all the time gets that time only twice.
+     */
+    const giveBack = (locationId: string, lease: string, now: number) =>
+        q(() =>
+            db.transaction(async (tx: any) => {
+                const mine = and(
+                    eq(locationChecks.id, lease),
+                    eq(locationChecks.locationId, locationId),
+                    isNotNull(locationChecks.leasedAt),
+                    isNull(locationChecks.reportedAt),
+                );
+                const [seen] = await tx.select().from(locationChecks).where(mine);
+                if (!seen) return;
+                // The monitor first, as `close` does.
+                const open = await tx
+                    .update(monitors)
+                    .set({
+                        roundDeadline: sql`greatest(${monitors.roundDeadline}, least(${now}::bigint, ${monitors.roundAt} + ${monitors.timeoutMs} + ${GRACE_MS}::int) + ${monitors.timeoutMs} + ${GRACE_MS}::int)`,
+                    })
+                    .where(
+                        and(
+                            eq(monitors.id, seen.monitorId),
+                            eq(monitors.roundAt, seen.roundAt),
+                            gte(monitors.roundDeadline, now),
+                        ),
+                    )
+                    .returning({ id: monitors.id });
+                if (open.length === 0) return;
+                await tx.update(locationChecks).set({ leasedAt: null }).where(mine);
+            }),
+        );
 
     /** Fills a lease. A late, repeated or foreign result finds no row to fill and changes nothing. */
     const accept = (locationId: string, lease: string, result: Outcome | Result, now: number) =>
@@ -444,6 +500,10 @@ export function createRounds<J, E, R>(deps: {
             const own = leases.find((l) => l.locationId === SERVER_LOCATION);
             if (own) {
                 const outcome = yield* judge(m);
+                if (outcome === null) {
+                    yield* withdraw(m.id, now);
+                    return "stopped" as const;
+                }
                 if (yield* accept(SERVER_LOCATION, own.id, outcome, Date.now()))
                     yield* close(m.id, now);
             }
@@ -455,6 +515,7 @@ export function createRounds<J, E, R>(deps: {
             const until = Date.now() + CHECK_NOW_WAIT_MS;
             const started = m.roundAt ?? (yield* start(m));
             if (started === "nobody") return "nobody" as const;
+            if (started === "stopped") return "waiting" as const;
             const roundAt =
                 started === "busy"
                     ? yield* q(async () => {
@@ -799,6 +860,7 @@ export function createRounds<J, E, R>(deps: {
                 if (filled) yield* close(filled.monitorId, filled.roundAt);
             }
             for (const lease of request.broken ?? []) yield* crashed(l, lease, now);
+            for (const lease of request.returned ?? []) yield* giveBack(l.id, lease, now);
             const jobs = yield* lease(l, request.slots, now);
             return { status: 200, body: { jobs, waitMs: POLL_MS } } as SyncAnswer;
         });

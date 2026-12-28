@@ -334,6 +334,26 @@ describe("subscriber mail", () => {
         }
     }, 30_000);
 
+    it("ends a team alert that a mail server never answers for, in the time that a stop has", async () => {
+        const sink = await slowSmtp(1);
+        try {
+            sink.answer.delay = -1;
+            const alert = Effect.runPromise(
+                Effect.gen(function* () {
+                    yield* (yield* Mailer).send({ to: "a@b.com", subject: "s", text: "t" });
+                }).pipe(Effect.flip, Effect.provide(sink.mailer.layer)),
+            );
+            while (sink.got.length === 0) await Bun.sleep(10);
+            const from = Date.now();
+            sink.mailer.stop();
+            // It goes back to the outbox, and no try is used up.
+            expect(await alert).toMatchObject({ stopped: true, told: "maybe" });
+            expect(Date.now() - from).toBeLessThan(8_000);
+        } finally {
+            sink.close();
+        }
+    }, 30_000);
+
     it("keeps the page's title on one line of the subject, and says nothing of a locked page", () => {
         const base = {
             to: "a@b.com",

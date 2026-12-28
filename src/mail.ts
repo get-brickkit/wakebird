@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import Mail from "nodemailer/lib/mailer";
 import SMTPTransport from "nodemailer/lib/smtp-transport";
-import { Mailer, NotifyFailed, type Mail as Message } from "./notify";
+import { Mailer, NotifyFailed, STOP_MS, type Mail as Message } from "./notify";
 import { instanceSettings } from "./schema";
 import { openSocket, resolveAllowed, TargetRefused, type Net } from "./ssrf";
 
@@ -74,8 +74,8 @@ const smtpTransport = (options: SMTPTransport.Options) =>
 
 const TTL_MS = 30_000;
 const CONNECT_MS = 10_000;
-// Docker kills a container 10 seconds after it asks it to stop.
-const STOP_MS = 3_000;
+/** For a mail that the server has and that would arrive twice: longer, but Docker kills after 10 seconds. */
+const LAST_STOP_MS = 6_000;
 
 type Words = Record<string, string>;
 const LATER = "try again later";
@@ -201,6 +201,7 @@ export function createMailer({
 }: MailerOptions) {
     let cached: { until: number; config: Smtp | null; error?: string } | undefined;
     const stopping = new AbortController();
+    const ending = new AbortController();
 
     const load = async () => {
         if (cached && cached.until > Date.now()) return cached;
@@ -278,8 +279,11 @@ export function createMailer({
         const cut = new AbortController();
         // A mail that is retried would arrive twice if it was cut after it was handed over.
         const onStop = () => void ((once || !left) && cut.abort());
+        const onEnd = () => cut.abort();
         stopping.signal.addEventListener("abort", onStop);
+        ending.signal.addEventListener("abort", onEnd);
         if (stopping.signal.aborted) onStop();
+        if (ending.signal.aborted) onEnd();
         try {
             await transport.sendMail({ from: smtp.from, ...mail, signal: cut.signal });
         } catch (cause) {
@@ -293,9 +297,11 @@ export function createMailer({
             // The recipient is fine, so it is something in the mail.
             const rejected = responseCode >= 500 && command === "DATA";
             const told = left && !responseCode ? "maybe" : undefined;
-            throw Object.assign(cause as Error, { maybeSent, permanent, rejected, told });
+            const stopped = cut.signal.aborted && !responseCode;
+            throw Object.assign(cause as Error, { maybeSent, permanent, rejected, told, stopped });
         } finally {
             stopping.signal.removeEventListener("abort", onStop);
+            ending.signal.removeEventListener("abort", onEnd);
             transport.close();
         }
     };
@@ -308,12 +314,14 @@ export function createMailer({
                 if (!config)
                     return console.log(`[mail] to ${mail.to}: ${mail.subject}\n${mail.text}`);
                 await deliver(config, mail).catch((cause) => {
-                    const { maybeSent, permanent, rejected, told } = cause as Partial<NotifyFailed>;
+                    const { maybeSent, permanent, rejected, told, stopped } =
+                        cause as Partial<NotifyFailed>;
                     throw Object.assign(new Error(failureReason(cause)), {
                         maybeSent,
                         permanent,
                         rejected,
                         told,
+                        stopped,
                     });
                 });
             },
@@ -325,6 +333,7 @@ export function createMailer({
                     rejected: (cause as Partial<NotifyFailed>).rejected,
                     // A mail server that refuses a mail has not taken it.
                     told: (cause as Partial<NotifyFailed>).told ?? "no",
+                    stopped: (cause as Partial<NotifyFailed>).stopped,
                 }),
         });
     return {
@@ -339,6 +348,9 @@ export function createMailer({
         },
         invalidate: () => void (cached = undefined),
         /** The app stops only when its last delivery ends: cuts the mails still waiting for a server after a moment. */
-        stop: () => void setTimeout(() => stopping.abort(), STOP_MS).unref(),
+        stop: () => {
+            setTimeout(() => stopping.abort(), STOP_MS).unref();
+            setTimeout(() => ending.abort(), LAST_STOP_MS).unref();
+        },
     };
 }

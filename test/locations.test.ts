@@ -1158,6 +1158,48 @@ suite("too few answers", () => {
     });
 });
 
+suite("a check that a location gives back when it stops", () => {
+    it("goes to the next one at the same place, with a whole timeout, and counts as nothing", async () => {
+        const { x, fra, bom, add, view } = await start();
+        await add({ locationIds: [fra.id, bom.id], locationRule: "most", timeoutMs: 30_000 });
+        await x.checkDue();
+        const { jobs } = await fra.call();
+        const lease = jobs[0]!.lease;
+        const row = async () => ((await x.rows(monitors)) as any[])[0];
+        await bom.answer(true);
+        // As if it had run for 25 of its 40 seconds.
+        const spent = 25_000;
+        const { roundAt } = await row();
+        await x.db
+            .update(monitors)
+            .set({ roundAt: roundAt - spent, roundDeadline: roundAt - spent + 40_000 });
+        await x.db.update(locationChecks).set({ roundAt: roundAt - spent });
+
+        // Not by somebody else.
+        await expectStatus(await bom.sync([], { slots: 0, returned: [lease] }), 200);
+        expect((await fra.call()).jobs).toEqual([]);
+        await expectStatus(await fra.sync([], { slots: 0, returned: [lease] }), 200);
+        expect(await view()).toMatchObject({ unchecked: false, broken: [] });
+        expect((await row()).roundDeadline).toBeGreaterThanOrEqual(roundAt + 39_000);
+        expect((await fra.answer(true)).map((job) => job.lease)).toEqual([lease]);
+        expect(await view()).toMatchObject({ state: "up", failures: 0, unchecked: false });
+        expect(await row()).toMatchObject({ roundAt: null, unanswered: 0, broken: {} });
+    });
+
+    it("cannot hold up the verdict of the others for good", async () => {
+        const { x, fra, bom, add } = await start();
+        await add({ locationIds: [fra.id, bom.id], timeoutMs: 30_000 });
+        await x.checkDue();
+        const { jobs } = await fra.call();
+        const { roundAt } = ((await x.rows(monitors)) as any[])[0];
+        const early = roundAt - 75_000;
+        await x.db.update(monitors).set({ roundAt: early, roundDeadline: early + 80_000 });
+        await x.db.update(locationChecks).set({ roundAt: early });
+        await fra.sync([], { slots: 0, returned: [jobs[0]!.lease] });
+        expect(((await x.rows(monitors)) as any[])[0].roundDeadline).toBe(early + 80_000);
+    });
+});
+
 /** As if the owners and the channels had been told so much earlier. */
 const aged = (x: Opened, ms: number) =>
     x.db.execute(
