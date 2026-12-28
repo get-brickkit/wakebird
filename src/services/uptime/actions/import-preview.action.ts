@@ -44,7 +44,13 @@ export const importPreview = uptime.action({
                 domain: Schema.String,
             }),
         ),
-        windows: Schema.Array(Schema.Struct({ title: Schema.String, kind: Schema.String })),
+        windows: Schema.Array(
+            Schema.Struct({
+                title: Schema.String,
+                kind: Schema.String,
+                showOnStatusPages: Schema.Boolean,
+            }),
+        ),
         warnings: Schema.Array(Schema.String),
         skipped: Schema.Array(
             Schema.Struct({ kind: Schema.String, name: Schema.String, reason: Schema.String }),

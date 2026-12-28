@@ -140,9 +140,12 @@ async function problemOf(net: Net, m: PlanMonitor): Promise<string | null> {
 
 const NO_MONITORS = "none of its monitors can be imported";
 
-type Shown = { title: string; ids: ReadonlySet<string>; showed: (w: PlanWindow) => boolean };
-/** Wakebird shows a window, with its title and times, on every page that has one of its monitors. */
-const exposureOf = (pages: readonly Shown[]) => {
+type Shown = { ids: ReadonlySet<string>; showed: (w: PlanWindow) => boolean };
+/**
+ * Wakebird shows a window on every page that has one of its monitors, or on none. So one that was not public on each of
+ * them comes along as private.
+ */
+const unexposed = (pages: readonly Shown[]) => {
     const pagesOf = new Map<string, Shown[]>();
     for (const p of pages)
         for (const id of p.ids) {
@@ -150,19 +153,12 @@ const exposureOf = (pages: readonly Shown[]) => {
             if (list) list.push(p);
             else pagesOf.set(id, [p]);
         }
-    return (w: PlanWindow, ids: readonly string[]): string | null => {
+    return (w: PlanWindow, ids: readonly string[]): PlanWindow => {
         // One that has ended is never shown. One that is switched off would be, as soon as somebody switches it on.
         const whenOn = { ...windowInput(w, [...ids]), active: true } as unknown as Window;
-        if (currentOrNext(whenOn, Date.now()) === null) return null;
-        const titles = new Set<string>();
-        for (const id of ids)
-            for (const p of pagesOf.get(id) ?? []) {
-                if (!p.showed(w)) titles.add(p.title);
-                if (titles.size > 5) break;
-            }
-        return titles.size === 0
-            ? null
-            : `${w.active ? "it" : `${SWITCHED_OFF}, and when on it`} would show on the status page ${[...titles].slice(0, 5).join(", ")}, where it was not public`;
+        if (currentOrNext(whenOn, Date.now()) === null) return w;
+        const isPublic = ids.every((id) => (pagesOf.get(id) ?? []).every((p) => p.showed(w)));
+        return isPublic ? w : { ...w, showOnStatusPages: false };
     };
 };
 const refsOf = (p: PlanPage) => p.groups.flatMap((g) => g.monitorRefs);
@@ -182,7 +178,7 @@ const silentNote = (list: readonly PlanMonitor[], channels: Plan["channels"]) =>
         : `None of their notification channels can be imported, so these monitors alert nobody until you add one: ${counted(silent.map((m) => labelOf(m.spec)))}`;
 };
 
-/** Moves everything that creating would refuse, or would make public, to what is left out. */
+/** Moves everything that creating would refuse to what is left out, and makes a window private that was not public. */
 export async function checkPlan(plan: Plan, realNet: Net): Promise<Plan> {
     const net = withoutLookups(realNet);
     const skipped = [...plan.skipped];
@@ -226,8 +222,8 @@ export async function checkPlan(plan: Plan, realNet: Net): Promise<Plan> {
             page,
         );
     });
-    const exposure = exposureOf(
-        pages.map((p) => ({ title: p.title, ids: new Set(refsOf(p)), showed: showedOn(p) })),
+    const asPublic = unexposed(
+        pages.map((p) => ({ ids: new Set(refsOf(p)), showed: showedOn(p) })),
     );
     const windows = plan.maintenance.flatMap((w) => {
         const window = { ...w, monitorRefs: inPlan(w.monitorRefs) };
@@ -238,9 +234,8 @@ export async function checkPlan(plan: Plan, realNet: Net): Promise<Plan> {
             window.monitorRefs.length === 0
                 ? NO_MONITORS
                 : (schemaProblem(maintenanceResource.create, input) ??
-                      windowProblem(input as unknown as Window) ??
-                      exposure(w, window.monitorRefs)),
-            window,
+                      windowProblem(input as unknown as Window)),
+            asPublic(window, window.monitorRefs),
         );
     });
 
@@ -317,7 +312,9 @@ const doubts = (plan: Plan, { same, similar }: Matches<MonitorRow>): string[] =>
 };
 
 const ALERTS_DURING =
-    "Your monitors will alert during this maintenance. Add the window yourself if visitors may see its title, or pause the monitors for that time";
+    "Your monitors will alert during this maintenance. Add a window yourself, or pause the monitors for that time";
+const NOT_SHOWN =
+    "Wakebird shows a maintenance window on every status page with one of its monitors, or on none. These would show where they were not public, so they come with Show on status pages off: your monitors stay quiet, and no visitor sees the title or the times, also not where they were public before. You can switch it on in Maintenance";
 
 /** What only the team's own data can tell: which monitors are there already, and what visitors would newly see. */
 export async function comparePlan(db: any, orgId: string, plan: Plan): Promise<Plan> {
@@ -332,7 +329,10 @@ export async function comparePlan(db: any, orgId: string, plan: Plan): Promise<P
         const idOf = (ref: string) => existing.get(ref)?.row.id ?? ref;
         const running: (typeof maintenance.$inferSelect)[] = (
             await db.select().from(maintenance).where(eq(maintenance.orgId, orgId))
-        ).filter((w: Window) => currentOrNext(w, now) !== null);
+        ).filter(
+            (w: typeof maintenance.$inferSelect) =>
+                w.showOnStatusPages && currentOrNext(w, now) !== null,
+        );
         const windowsOf = new Map<string, Set<string>>();
         for (const w of running)
             for (const id of w.monitorIds)
@@ -378,9 +378,8 @@ export async function comparePlan(db: any, orgId: string, plan: Plan): Promise<P
                 })
                 .from(statusPages)
                 .where(eq(statusPages.orgId, orgId));
-        const exposure = exposureOf([
+        const asPublic = unexposed([
             ...pages.map((p) => ({
-                title: p.title,
                 ids: new Set(refsOf(p).map(idOf)),
                 showed: showedOn(p),
             })),
@@ -390,17 +389,12 @@ export async function comparePlan(db: any, orgId: string, plan: Plan): Promise<P
                     (p) => p.slug === row.slug && p.title === row.title,
                 );
                 return {
-                    title: row.title,
                     ids: new Set(row.groups.flatMap((g) => g.monitorIds)),
                     showed: twin ? showedOn(twin) : () => false,
                 };
             }),
         ]);
-        windows = windows.filter((w) => {
-            const reason = exposure(w, w.monitorRefs.map(idOf));
-            if (reason) skipped.push({ kind: "window", name: w.title, reason });
-            return !reason;
-        });
+        windows = windows.map((w) => asPublic(w, w.monitorRefs.map(idOf)));
 
         const fresh = plan.monitors.filter((m) => !existing.has(m.ref));
         const names = counted(fresh.map((m) => labelOf(m.spec))) || "none";
@@ -420,6 +414,8 @@ export async function comparePlan(db: any, orgId: string, plan: Plan): Promise<P
         warnings = warnings.flatMap((w) => (w === before ? (after ?? []) : [w]));
     }
     notes.push(...doubts({ ...plan, maintenance: windows }, matches));
+    const hidden = windows.filter((w) => w.showOnStatusPages === false);
+    if (hidden.length > 0) notes.push(`${NOT_SHOWN}: ${counted(hidden.map((w) => w.title))}`);
     const missed = skipped.filter((s) => s.kind === "window" && isMissed(s.reason));
     if (missed.length > 0) notes.push(`${ALERTS_DURING}: ${counted(missed.map((s) => s.name))}`);
     return {

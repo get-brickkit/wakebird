@@ -896,25 +896,26 @@ describeDatabase("importing", () => {
                 email: "me@example.com",
                 password: "hunter2-hunter2",
             });
-            expect(p.counts).toMatchObject({ monitors: 2, channels: 1, pages: 1, windows: 1 });
-            // Checkmate's page does not show the title and times of a window. Wakebird's would.
-            expect(p.skipped).toContainEqual({
-                kind: "window",
-                name: "Patch",
-                reason: "it would show on the status page Example, where it was not public",
-            });
+            expect(p.counts).toMatchObject({ monitors: 2, channels: 1, pages: 1, windows: 2 });
+            // Checkmate's page does not show the title and times of a window. Here it comes along as private.
+            expect(p.windows.map((w: any) => [w.title, w.showOnStatusPages])).toContainEqual([
+                "Patch",
+                false,
+            ]);
             expect(seen[0]).toMatchObject({ path: "/api/v1/auth/login" });
             expect(JSON.parse(seen[0]!.body)).toEqual({
                 email: "me@example.com",
                 password: "hunter2-hunter2",
             });
             const report = await ann.call("/api/uptime/import-apply", { token: p.token });
-            expect(report.created).toEqual({ monitors: 2, channels: 1, pages: 1, windows: 1 });
+            expect(report.created).toEqual({ monitors: 2, channels: 1, pages: 1, windows: 2 });
             const [first] = (await x.rows(monitors)).filter(
                 (m: any) => m.name === "Marketing site",
             );
             expect(first.channelIds).toHaveLength(1);
-            expect((await x.rows(maintenance))[0]).toMatchObject({
+            expect(
+                (await x.rows(maintenance)).find((w: any) => w.title === "Nightly"),
+            ).toMatchObject({
                 kind: "weekly",
                 weekdays: [6],
                 startTime: "01:00",

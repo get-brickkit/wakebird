@@ -48,6 +48,7 @@ export interface PlanWindow {
     activeUntil?: string;
     active: boolean;
     monitorRefs: string[];
+    showOnStatusPages?: boolean;
     /** The refs of the pages that showed it to visitors. */
     shownOn?: string[];
 }
@@ -326,7 +327,11 @@ export function previewOf(plan: Plan) {
             groups: p.groups.length,
             domain: p.domain ?? "",
         })),
-        windows: plan.maintenance.map((w) => ({ title: w.title, kind: w.kind })),
+        windows: plan.maintenance.map((w) => ({
+            title: w.title,
+            kind: w.kind,
+            showOnStatusPages: w.showOnStatusPages ?? true,
+        })),
         warnings: plan.warnings,
         skipped: plan.skipped,
     };

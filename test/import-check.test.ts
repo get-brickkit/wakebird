@@ -61,15 +61,16 @@ describe("a maintenance window that was not public", () => {
         ],
     });
 
-    it("is left out when a page would show it that did not show it before", async () => {
+    it("comes along as private when a page would show it that did not show it before", async () => {
         const plan = await readDb(file([1]));
-        expect(plan.maintenance.map((w) => w.title)).toEqual(["Not on a page"]);
-        expect(left(plan)).toEqual([
-            "window:Firewall change:it would show on the status page B, where it was not public",
+        expect(plan.maintenance.map((w) => [w.title, w.showOnStatusPages])).toEqual([
+            ["Firewall change", false],
+            ["Not on a page", undefined],
         ]);
+        expect(plan.skipped).toEqual([]);
     });
 
-    it("comes along when it has ended, and is no alert to miss when it is switched off", async () => {
+    it("comes along when it has ended, and as private when it is switched off", async () => {
         const base = file([]);
         const [first, second] = base.maintenance;
         const plan = await readDb({
@@ -89,15 +90,18 @@ describe("a maintenance window that was not public", () => {
                 { id: 3, maintenance_id: 3, monitor_id: 1 },
             ],
         });
-        expect(plan.maintenance.map((w) => w.title)).toEqual(["Firewall change", "Not on a page"]);
-        expect(left(plan)).toEqual([
-            "window:Off:it is switched off, and when on it would show on the status page A, B, where it was not public",
+        expect(plan.maintenance.map((w) => [w.title, w.active, w.showOnStatusPages])).toEqual([
+            ["Firewall change", true, undefined],
+            ["Not on a page", true, undefined],
+            ["Off", false, false],
         ]);
+        expect(plan.skipped).toEqual([]);
     });
 
     it("comes along when every page with its monitors showed it", async () => {
         const plan = await readDb(file([1, 2]));
         expect(plan.maintenance).toHaveLength(2);
+        expect(plan.maintenance.every((w) => w.showOnStatusPages !== false)).toBe(true);
         expect(plan.skipped).toEqual([]);
     });
 });
@@ -493,15 +497,17 @@ describeDatabase("a second import", () => {
         );
         expect(first.preview.warnings.join()).toContain("alert nobody");
         expect(preview.warnings.join()).not.toContain("alert nobody");
-        expect(preview.skipped.filter((s: any) => s.kind !== "channel")).toEqual([
-            {
-                kind: "window",
-                name: "Firewall change",
-                reason: "it would show on the status page A, where it was not public",
-            },
+        expect(preview.skipped.filter((s: any) => s.kind !== "channel")).toEqual([]);
+        expect(preview.windows).toEqual([
+            { title: "Firewall change", kind: "daily", showOnStatusPages: false },
         ]);
-        expect(report.created).toEqual({ monitors: 2, channels: 0, pages: 0, windows: 0 });
-        expect(await x.rows(maintenance)).toEqual([]);
+        expect(preview.warnings.join("\n")).toMatch(
+            /come with Show on status pages off: .*: Firewall change/,
+        );
+        expect(report.created).toEqual({ monitors: 2, channels: 0, pages: 0, windows: 1 });
+        expect(await x.rows(maintenance)).toMatchObject([
+            { title: "Firewall change", showOnStatusPages: false },
+        ]);
         expect(await x.rows(monitors)).toHaveLength(4);
         expect(await x.rows(statusPages)).toHaveLength(1);
     });
@@ -586,8 +592,9 @@ describeDatabase("a second import", () => {
             groups: [{ name: "All", monitorIds: [first.id] }],
         });
         const report = await apply(seen.token);
-        expect(report.created.windows).toBe(0);
-        expect(await x.rows(maintenance)).toEqual([]);
+        expect(seen.windows[0].showOnStatusPages).toBe(true);
+        expect(report.created.windows).toBe(1);
+        expect(await x.rows(maintenance)).toMatchObject([{ showOnStatusPages: false }]);
     });
 
     it("links two monitors of one target each to its own, by name", async () => {
@@ -616,9 +623,28 @@ describeDatabase("a second import", () => {
             monitor_maintenance: [{ id: 1, maintenance_id: 1, monitor_id: 1 }],
             maintenance_status_page: [{ id: 1, maintenance_id: 1, status_page_id: 1 }],
         });
-        expect(seen.windows).toEqual([]);
+        expect(seen.windows).toMatchObject([{ showOnStatusPages: false }]);
+        expect(seen.warnings.join()).not.toContain("will alert during this maintenance");
+    });
+
+    it("keeps a line of a monitor that is there and has a private window, and says when alerts will come", async () => {
+        const { x, ann, preview, add } = await setUp();
+        const first = await add(1, "Site 1");
+        await ann.call("/api/uptime/maintenance", {
+            title: "PRIVATE repair",
+            kind: "manual",
+            monitorIds: [first.id],
+            showOnStatusPages: false,
+        });
+        const seen = await preview({
+            ...threeLines,
+            maintenance: [{ ...WINDOW, id: 1, strategy: "cron" }],
+            monitor_maintenance: [{ id: 1, maintenance_id: 1, monitor_id: 1 }],
+        });
+        expect(seen.skipped.map((s: any) => s.kind)).toEqual(["window"]);
         expect(seen.warnings).toContain(
-            "Your monitors will alert during this maintenance. Add the window yourself if visitors may see its title, or pause the monitors for that time: Firewall change",
+            "Your monitors will alert during this maintenance. Add a window yourself, or pause the monitors for that time: Firewall change",
         );
+        void x;
     });
 });
