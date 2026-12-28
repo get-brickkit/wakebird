@@ -1,5 +1,7 @@
 import type { Html } from "foldkit/html";
 import { Message, SESSION, type Model } from "../model";
+import type { Team } from "../schemas";
+import { inviteLink } from "../shared/invite";
 import { dialog } from "./dialog";
 import { brand } from "./site";
 import {
@@ -17,10 +19,13 @@ import {
     selectField,
     settingsRow,
     submitButton,
+    testResult,
     textField,
     type H,
 } from "./ui";
 import { or, passwordsOn, providerButtons, providersOf, ssoProblem } from "./sso";
+
+type Invitation = Team["invitations"][number];
 
 const canManage = (model: Model) =>
     model.workspace?.role === "owner" || model.workspace?.role === "admin";
@@ -77,6 +82,76 @@ const inviteDialog = (h: H, model: Model): Html =>
             submitButton(h, "Send invitation", isBusy(model, "form:team")),
         ],
     });
+
+const copyId = (invitationId: string) => `invite:${invitationId}`;
+
+/** Under the address, because the menu closes. */
+const copyResult = (h: H, model: Model, i: Invitation, url: string): Html[] => {
+    const scope = `copy:${copyId(i.id)}`;
+    const refused = model.errors[scope];
+    return [
+        testResult(
+            h,
+            model.done[scope] ? "ok" : refused && "Copy the link here:",
+            "Invite link copied.",
+            "Your browser did not allow copying. ",
+        ),
+        refused
+            ? h.input([
+                  h.Type("text"),
+                  h.Class("mono"),
+                  h.Readonly(true),
+                  h.Value(url),
+                  h.AriaLabel(`Invite link for ${i.email}`),
+              ])
+            : h.empty,
+    ];
+};
+
+const invitationRow = (h: H, model: Model, i: Invitation): Html => {
+    const manage = canManage(model);
+    const expired = i.expiresAt <= model.now;
+    // Without the server's own address there is no link that is sure to work.
+    const url =
+        manage && !expired && model.instance ? inviteLink(model.instance.appUrl, i.id) : null;
+    return listRow(h, i.id, {
+        title: i.email,
+        meta: expired
+            ? [meta(h, "Expired. To invite this person again, use Invite.")]
+            : url
+              ? copyResult(h, model, i, url)
+              : [],
+        end: [
+            pill(h, "neutral", i.role),
+            ...(manage
+                ? [
+                      rowMenu(h, `Actions for ${i.email}`, [
+                          ...(url
+                              ? [
+                                    {
+                                        label: "Copy invite link",
+                                        message: Message.ClickedCopy({
+                                            id: copyId(i.id),
+                                            text: url,
+                                        }),
+                                    },
+                                ]
+                              : []),
+                          {
+                              label: "Cancel invitation",
+                              danger: true,
+                              message: Message.ClickedAskDelete({
+                                  kind: "invitation",
+                                  id: i.id,
+                                  name: i.email,
+                              }),
+                          },
+                      ]),
+                  ]
+                : []),
+        ],
+    });
+};
 
 export const teamPanel = (h: H, model: Model): Html => {
     const manage = canManage(model);
@@ -156,29 +231,7 @@ export const teamPanel = (h: H, model: Model): Html => {
                       listCard(
                           h,
                           "Pending invitations",
-                          invitations.map((i) =>
-                              listRow(h, i.id, {
-                                  title: i.email,
-                                  end: [
-                                      pill(h, "neutral", i.role),
-                                      ...(manage
-                                          ? [
-                                                rowMenu(h, `Actions for ${i.email}`, [
-                                                    {
-                                                        label: "Cancel invitation",
-                                                        danger: true,
-                                                        message: Message.ClickedAskDelete({
-                                                            kind: "invitation",
-                                                            id: i.id,
-                                                            name: i.email,
-                                                        }),
-                                                    },
-                                                ]),
-                                            ]
-                                          : []),
-                                  ],
-                              }),
-                          ),
+                          invitations.map((i) => invitationRow(h, model, i)),
                           h.empty,
                       ),
                   ]),

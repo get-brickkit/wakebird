@@ -77,6 +77,7 @@ export const PendingInvitation = Schema.Struct({
     id: Schema.String,
     email: Schema.String,
     role: Schema.String,
+    expiresAt: Schema.Number,
 });
 export const Team = Schema.Struct({
     members: Schema.Array(TeamMember),

@@ -464,6 +464,7 @@ export const LoadTeam = Command.define("LoadTeam", {
                                 id: i.id,
                                 email: i.email,
                                 role: i.role ?? "member",
+                                expiresAt: Date.parse(i.expiresAt),
                             })),
                     },
                 }),

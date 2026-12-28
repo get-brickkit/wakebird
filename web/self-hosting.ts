@@ -8,7 +8,7 @@ Your team can also sign in with the accounts it has: OpenID Connect (Authentik, 
 
 ## Set up mail
 
-Without a mail server, invitation and reset links are only written to the log. Owners and admins can enter the server under Settings, Mail and send a test email from there. Or set \`SMTP_URL\` and \`MAIL_FROM\` before starting.
+Without a mail server, password reset links are only written to the log. Invitation links are there too, and in Settings, Team: open the menu of a pending invitation and choose Copy invite link. Owners and admins can enter the server under Settings, Mail and send a test email from there. Or set \`SMTP_URL\` and \`MAIL_FROM\` before starting.
 
 Status pages can also let visitors subscribe by email, once a mail server is set. See [Status pages](/docs/status-pages).
 

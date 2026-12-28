@@ -635,7 +635,9 @@ An open invitation ends when the person who sent it leaves the team, is removed 
 
 After you remove a person, check the pending invitations in the same place. Cancel any for their address: those still work.
 
-Invitations go by email, so set up a mail server first. Without one the link is only written to the server's log. See [Configuration](/docs/configuration).
+The link goes out by email. You can also pass it on yourself: open the menu next to the pending invitation and choose **Copy invite link**. This works without a mail server too. Owners and admins see it. An invitation works for 48 hours. After that, invite the person again. If the browser does not allow copying, as on a plain \`http://\` address, the link appears under the invitation, and you select and copy it there. The link starts with the server's \`BASE_URL\`. See [Configuration](/docs/configuration).
+
+Send the link only to the person you invite. Sign-up does not check that an email address belongs to the person who types it, so someone else with the link and the address could join in their place.
 
 ## Roles
 
