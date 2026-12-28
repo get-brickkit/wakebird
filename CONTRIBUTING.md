@@ -69,6 +69,15 @@ bun run build && node_modules/.bin/brick build --outdir .tmp-build
 SMOKE_DATABASE_URL=postgresql://uptime:uptime@localhost:5433/wakebird_smoke bun scripts/smoke.ts .tmp-build/server
 ```
 
+Two more checks in CI look at the executable:
+
+- **Its size.** The `image` job fails when it is more than 1 MB larger than the one of the last release. Look for the reason first: one word in a text can make Bun keep a whole feature, and `UNUSED` in `brick.config.ts` keeps it out. To accept the growth, write the size that the check names in `ACCEPTED_BYTES` in `.github/workflows/ci.yml`, and say why in the pull request.
+- **Its start profile.** `scripts/start.order` lists the functions that a start runs, so that they lie side by side. The `checks` job fails when it names another file than the bundle, or when more than a tenth of its functions are gone. `bun scripts/record-start.ts` records a new one. It needs Docker, also on a Mac: Bun records on Linux only.
+
+    ```sh
+    bun run build && node_modules/.bin/brick build --outdir .tmp-build && bun scripts/ci/start-profile.ts .tmp-build
+    ```
+
 ## Changelog
 
 If people who run Wakebird can notice your change, add it under `## Unreleased` at the top of `CHANGELOG.md`, in the same pull request. Correct the text there that your change makes untrue.
