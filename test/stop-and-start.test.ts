@@ -1,8 +1,11 @@
+import { cpSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createServer, type AddressInfo, type Socket } from "node:net";
 import { afterAll, beforeAll, expect, it } from "bun:test";
 import postgres from "postgres";
 import { endLeftClaims } from "../src/left-claims";
-import { describeDatabase, prepareDatabase } from "./db";
+import { describeDatabase, migrate, prepareDatabase, releaseDatabase } from "./db";
 import {
     BUN,
     freePort,
@@ -308,26 +311,161 @@ describeDatabase("a server that stops, or is killed, during a check", () => {
     );
 });
 
+const ask = async (database: string, text: string): Promise<any[]> => {
+    const sql = postgres(database, { max: 1 });
+    try {
+        return await sql.unsafe(text);
+    } finally {
+        await sql.end();
+    }
+};
+const leftSchedule = (name: string) => `insert into brick_schedules
+    (name, spec, slot, next_at, attempts, trigger, run_id, started_at, lease_until, runs)
+    values ('${name}', '', now(), now(), 1, 'schedule', 'r', now(), now() + interval '1 minute', '[]')`;
+
 describeDatabase("the claims that a killed server left", () => {
+    it("run out by themselves after a few kills, so that quick ones use up no last try", async () => {
+        const database = await prepareDatabase();
+        for (const attempts of [1, 3, 4, 7])
+            await ask(
+                database,
+                `insert into brick_outbox
+                    (id, event_id, listener, name, payload, occurred_at, status, attempts, available_at, claimed_at)
+                    values ('${attempts}', 'e', 'notify', 'uptime.monitorDown', '{}', now(), 'claimed', ${attempts}, now(), now())`,
+            );
+        for (const name of ["check-due", "location-sweep", "backup"])
+            await ask(database, leftSchedule(name));
+        await endLeftClaims(database);
+        const free = async (text: string) => (await ask(database, text)).map((row) => row.id);
+        expect(
+            await free(
+                "select id from brick_outbox where claimed_at < now() - interval '1 hour' order by id",
+            ),
+        ).toEqual(["1", "3"]);
+        expect(
+            await free(
+                "select name as id from brick_schedules where lease_until < now() order by name",
+            ),
+        ).toEqual(["check-due", "location-sweep"]);
+    });
+
+    it("stay while a server of another database user is connected", async () => {
+        const database = await prepareDatabase();
+        await ask(database, leftSchedule("check-due"));
+        const role = `${new URL(database).pathname.slice(1)}_other`;
+        const drop = `do $$ begin if exists (select 1 from pg_roles where rolname = '${role}') then
+            drop owned by "${role}"; drop role "${role}"; end if; end $$`;
+        await ask(database, drop);
+        // Not a superuser, so Postgres hides from it what kind of session the other one is.
+        await ask(database, `create role "${role}" login password 'other'`);
+        await ask(
+            database,
+            `grant select, insert, update, delete on all tables in schema public to "${role}"`,
+        );
+        const other = new URL(database);
+        other.username = role;
+        other.password = "other";
+        const held = async () =>
+            (await ask(database, "select lease_until > now() as held from brick_schedules"))[0]!
+                .held;
+        try {
+            const living = postgres(database, { max: 1 });
+            await living`select 1`;
+            await endLeftClaims(other.href);
+            await living.end();
+            expect(await held()).toBe(true);
+            await endLeftClaims(other.href);
+            expect(await held()).toBe(false);
+        } finally {
+            await ask(database, drop);
+        }
+    });
+
     it("stay when a pooler lends a session that a living server may use too", async () => {
         const database = await prepareDatabase();
-        const claims = async (text: string) => {
-            const sql = postgres(database, { max: 1 });
-            try {
-                return await sql.unsafe(text);
-            } finally {
-                await sql.end();
-            }
-        };
-        await claims(`insert into brick_schedules (name, spec, slot, next_at, attempts, trigger, run_id, started_at, lease_until, runs)
-            values ('check-due', '', now(), now(), 1, 'schedule', 'r', now(), now() + interval '1 minute', '[]')`);
+        await ask(database, leftSchedule("check-due"));
         const held = async () =>
-            (await claims("select lease_until > now() as held from brick_schedules"))[0]!.held;
+            (await ask(database, "select lease_until > now() as held from brick_schedules"))[0]!
+                .held;
         // A session that was there before this start wanted one.
         await endLeftClaims(database, undefined, performance.now() + 60_000);
         expect(await held()).toBe(true);
         await endLeftClaims(database);
         expect(await held()).toBe(false);
+    });
+});
+
+describeDatabase("a server that is asked to stop while it starts", () => {
+    /** The entry by itself listens to no signal, as the executable until it serves. */
+    const start = (children: Child[], database: string) =>
+        run(children, [...BUN, "src/app.ts"], {
+            DATABASE_URL: database,
+            AUTH_SECRET: "x".repeat(40),
+            UPTIME_EDITION: "self-hosted",
+            UPTIME_MIGRATIONS_DIR: "drizzle",
+        });
+    const stop = async ({ process: child }: Child) => {
+        child.kill("SIGTERM");
+        return Promise.race([child.exited, Bun.sleep(5_000)]);
+    };
+
+    it("leaves at once while it looks for claims", async () => {
+        const children: Child[] = [];
+        const database = await prepareDatabase();
+        await ask(database, leftSchedule("check-due"));
+        // Somebody else is there, so it looks for three seconds.
+        const other = postgres(database, { max: 1 });
+        try {
+            await other`select 1`;
+            const child = start(children, database);
+            await until("the look", 30_000, async () => child.log().includes("Migrations applied"));
+            expect(await stop(child)).toBe(0);
+        } finally {
+            for (const { process: child } of children) child.kill("SIGKILL");
+            await other.end();
+        }
+    });
+
+    it("leaves in the middle of the migrations, and none of them is half applied", async () => {
+        const children: Child[] = [];
+        const database = await releaseDatabase();
+        const all = readdirSync("drizzle").sort();
+        const older = mkdtempSync(join(tmpdir(), "wakebird-migrations-"));
+        for (const name of all.slice(0, -3))
+            cpSync(join("drizzle", name), join(older, name), { recursive: true });
+        await migrate(database, older);
+        const state = async () => {
+            const [row] = await ask(
+                database,
+                `select (select count(*)::int from drizzle.__drizzle_migrations) as done,
+                    to_regclass('brick_outbox_waiting') is not null as "hasIndex"`,
+            );
+            return row;
+        };
+        const before = await state();
+        const blocker = postgres(database, { max: 1 });
+        try {
+            // The last migration waits for this table, after the others of its transaction.
+            await blocker`begin`;
+            await blocker`lock table maintenance`;
+            const child = start(children, database);
+            await until("the migrations to wait", 30_000, async () => {
+                const [row] =
+                    await blocker`select count(*)::int as n from pg_locks where not granted
+                    and relation = 'maintenance'::regclass`;
+                return row!.n > 0;
+            });
+            expect(await stop(child)).toBe(0);
+            await blocker`rollback`;
+            await blocker.end();
+            expect(await state()).toEqual(before);
+            await migrate(database, "drizzle");
+            expect(await state()).toEqual({ done: all.length, hasIndex: true });
+        } finally {
+            for (const { process: child } of children) child.kill("SIGKILL");
+            await blocker.end();
+            rmSync(older, { recursive: true });
+        }
     });
 });
 

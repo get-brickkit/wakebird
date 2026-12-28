@@ -26,6 +26,13 @@ const migrations =
     process.env.UPTIME_MIGRATIONS_DIR ??
     (process.argv[2] === "start" && existsSync("drizzle") ? "drizzle" : undefined);
 if (migrations) {
+    // As the first process of a container, one without a listener ignores a signal, and Brick listens only once it
+    // serves. Migrations are one transaction, and the claims one statement, so nothing is left half done.
+    let starting = true;
+    for (const signal of ["SIGINT", "SIGTERM"] as const)
+        process.on(signal, () => {
+            if (starting || process.listenerCount(signal) === 1) process.exit(0);
+        });
     const address = Redacted.value(await Effect.runPromise(databaseUrl));
     for (const warning of [tls.warning, ignoredDatabase(address)])
         if (warning) console.warn(warning);
@@ -33,6 +40,7 @@ if (migrations) {
     await endLeftClaims(address, tls.ssl).catch((error) =>
         console.warn("[uptime] Could not look for work that a killed server left:", error),
     );
+    starting = false;
 }
 
 /** Docker kills a container 10 seconds after it asks it to stop. */

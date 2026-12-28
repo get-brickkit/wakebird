@@ -16,13 +16,22 @@ const LOOK_MS = 100;
  */
 const MAY_HAVE_ARRIVED = "mail-subscriber";
 
-/** Whether `own` is the only session of this database user. Another one may belong to a server that is alive. */
+/**
+ * Whether `own` is the only session on this database. Any other may belong to a server that is alive, also one of
+ * another user, whose `backend_type` Postgres hides.
+ */
 const aloneOn = (own: number) => sql<boolean>`(pg_backend_pid() = ${own}::int and not exists (
     select 1 from pg_stat_activity
-    where datname = current_database() and usename = current_user and pid <> ${own}::int
-      and backend_type = 'client backend'))`;
-const heldSchedule = sql`run_id is not null and lease_until > now()`;
-const heldDelivery = sql`status = 'claimed' and listener <> ${MAY_HAVE_ARRIVED}`;
+    where datname = current_database() and usename is not null and pid <> ${own}::int
+      and coalesce(backend_type, 'client backend') = 'client backend'))`;
+/** Only those that are due again within seconds. Kills in a row would use up the few tries of a backup. */
+const heldSchedule = sql`name in ('check-due', 'location-sweep') and run_id is not null and lease_until > now()`;
+/**
+ * Each kill uses up one of the 8 tries of an alert, or one that crashes the server would come back forever. After this
+ * many its claim runs out by itself, so that a server which is killed again and again within seconds loses no alert.
+ */
+const FREED_TRIES = 3;
+const heldDelivery = sql`status = 'claimed' and listener <> ${MAY_HAVE_ARRIVED} and attempts <= ${FREED_TRIES}::int`;
 /** Rounds in which this server still owes its own answer. The other locations go on without it. */
 const heldRound = sql`exists (
     select 1 from location_checks c
@@ -34,7 +43,7 @@ const heldRound = sql`exists (
  * and alerts. They end here at once when no server is left that could still do the work.
  *
  * Postgres knows that: the system closes the sessions of a process that dies, and one that is only slow, or even
- * stopped, keeps them. When in doubt, such as with another session of the same user or behind a pooler, the claims stay.
+ * stopped, keeps them. When in doubt, such as with any other session on the database or behind a pooler, the claims stay.
  * Runs before this server opens its own sessions.
  */
 export async function endLeftClaims(

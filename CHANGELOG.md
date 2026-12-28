@@ -35,8 +35,10 @@ Now it first asks Postgres whether anybody else is still connected. If nobody is
 container, checks and alerts went on 1.3 seconds after a kill, instead of 60. A server that is only slow keeps its
 connection, so nobody takes its work away.
 
-- **It still takes up to a minute (5 for the news) when something else is connected** with the same database user: a
-  second Wakebird server, an open `psql`, or a connection pooler. Then nobody can be sure, and Wakebird waits.
+- **It still takes up to a minute (5 for the news) when something else is connected** to the same database: a second
+  Wakebird server, an open `psql`, a monitoring tool or a connection pooler. Then nobody can be sure, and Wakebird waits.
+- **After several kills in a row, an alert waits for up to a minute again.** A kill uses up one of its tries, and this
+  way a server that crashes every few seconds does not use up all of them.
 - **A mail to a subscriber that was being sent at the kill** still waits for up to 30 minutes. It may have arrived, and
   two mails are worse than a late one. That is at most four mails for each server.
 
