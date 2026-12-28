@@ -5,6 +5,7 @@ import { Message, type Model } from "../model";
 import { dialog } from "./dialog";
 import {
     button,
+    copyLabel,
     emptyState,
     isBusy,
     listCard,
@@ -34,14 +35,9 @@ export const snippet = (h: H, model: Model, id: string, title: string, text: str
                 [h.Class("snippet-head")],
                 [
                     h.span([h.Class("muted small")], [title]),
-                    button(
-                        h,
-                        model.done[`copy:${id}`] ?? "Copy",
-                        Message.ClickedCopy({ id, text }),
-                        {
-                            aria: `Copy: ${title}`,
-                        },
-                    ),
+                    button(h, copyLabel(model, id), Message.ClickedCopy({ id, text }), {
+                        aria: `Copy: ${title}`,
+                    }),
                 ],
             ),
             h.pre([h.Class("snippet-body")], [h.code([], [text])]),

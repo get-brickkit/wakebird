@@ -13,10 +13,14 @@ document.addEventListener("click", (event) => {
     const button = (event.target as Element).closest<HTMLButtonElement>("[data-copy-code]");
     const text = button?.closest(".code")?.querySelector("pre")?.textContent;
     if (!button || text == null) return;
-    void copyText(text).then(() => {
-        button.textContent = "Copied";
+    const say = (label: string) => {
+        button.textContent = label;
         setTimeout(() => (button.textContent = "Copy"), 1500);
-    });
+    };
+    copyText(text).then(
+        () => say("Copied"),
+        () => say("Not copied"),
+    );
 });
 
 Runtime.run(

@@ -26,7 +26,7 @@ import {
 import { badgeInvitation, badgeSnippets, certNote } from "../web/domain";
 import { pageSettingsPayload } from "../web/forms";
 import { DEFAULT_LOOK } from "../web/shared/designs";
-import { heartbeatBar, responseChart } from "../web/view/ui";
+import { copyLabel, heartbeatBar, responseChart } from "../web/view/ui";
 import { home, monitor as monitorPage } from "../web/view/dashboard";
 import type { MonitorView, StatusPage } from "../web/schemas";
 
@@ -2045,6 +2045,15 @@ describe("API keys and agents", () => {
         expect(update(r.model, Message.CompletedCopy({ id: "curl" })).model.done["copy:curl"]).toBe(
             "Copied",
         );
+        const refused = Message.FailedRequest({
+            scope: "copy:curl",
+            error: "no",
+            unauthorized: false,
+        });
+        const { model } = update(r.model, refused);
+        expect(copyLabel(model, "curl")).toBe("Not copied");
+        const again = update(model, Message.ClickedCopy({ id: "curl", text: "curl ..." }));
+        expect(copyLabel(again.model, "curl")).toBe("Copy");
     });
 
     it("answers a client's consent request, then follows Better Auth back to it", () => {

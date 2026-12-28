@@ -339,6 +339,10 @@ export const saved = (h: H, model: Model, scope: string): Html => {
     return text === undefined ? h.empty : h.p([h.Class("done"), h.Role("status")], [text]);
 };
 
+/** The label of a copy button: what became of the last try. */
+export const copyLabel = (model: Model, id: string): string =>
+    model.done[`copy:${id}`] ?? (model.errors[`copy:${id}`] ? "Not copied" : "Copy");
+
 export const isBusy = (model: Model, scope: string) => model.busy.includes(scope);
 
 // Only its writer of a property is used, on a plain input: `h` has none. The tag is never drawn.
