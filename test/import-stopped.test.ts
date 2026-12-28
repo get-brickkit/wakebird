@@ -370,13 +370,13 @@ describeDatabase("an import that stops because the database fails", () => {
 
     it("keeps a monitor that somebody made in between, by hand or by an import in another tab", async () => {
         const atSite: Stop = (name, input) => name === "monitor.create" && input.name === "Site";
-        const byHand = await pressTwice(atSite, (who) =>
-            who.call("/api/uptime/monitor", { name: "Site", url: "https://site.example.com/" }),
-        );
-        const inTab = await pressTwice(atSite, (who, x, bytes) =>
-            importsOf(x, who).run({ source: "uptime-kuma", file: bytes }),
-        );
-        for (const { x, report } of [byHand, inTab]) {
+        const changes: Parameters<typeof pressTwice>[1][] = [
+            (who) =>
+                who.call("/api/uptime/monitor", { name: "Site", url: "https://site.example.com/" }),
+            (who, x, bytes) => importsOf(x, who).run({ source: "uptime-kuma", file: bytes }),
+        ];
+        for (const change of changes) {
+            const { x, report } = await pressTwice(atSite, change);
             const sites = (await x.rows(monitors)).filter((m: any) => m.name === "Site");
             expect(sites).toHaveLength(1);
             expect(report.created.monitors).toBe(2);
