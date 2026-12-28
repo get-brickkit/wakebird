@@ -3,7 +3,8 @@ import { parseImport } from "../src/import";
 import { parseCheckmate, parseCheckmateExport } from "../src/import-checkmate";
 import { parseGatusConfig } from "../src/import-gatus";
 import { parseKumaBackup, parseKumaDb } from "../src/import-kuma";
-import type { Plan } from "../src/import-plan";
+import { NEVER_RUNS, type Plan } from "../src/import-plan";
+import { jsonQueryError } from "../src/logic";
 import { dbOf, fakeNet } from "./helpers";
 
 type Row = Record<string, unknown>;
@@ -356,6 +357,111 @@ describe("Uptime Kuma: one bad row does not end the import", () => {
             "monitor:Entry 1:it could not be read",
             "monitor:Entry 2:it could not be read",
         ]);
+    });
+});
+
+describe("Uptime Kuma: an upside down monitor", () => {
+    const down = (id: number, more: Row) =>
+        backup([site(id, { upsideDown: true, type: "json-query", jsonPath: "n", ...more })]);
+
+    it("compares with just the same numbers: a wider comparison would report down", async () => {
+        const passes = async (op: string, value: number) => {
+            const { spec } = down(1, { jsonPathOperator: op, expectedValue: "5" }).monitors[0]!;
+            const body = JSON.stringify({ n: value });
+            return !(await jsonQueryError(body, "n", spec.jsonOp!, spec.jsonExpected!));
+        };
+        const { warnings } = down(1, { jsonPathOperator: "<=", expectedValue: "5" });
+        expect(warnings.join()).not.toContain("a near one is used");
+        for (const value of [4, 4.999999999, 5, 5.000000001, 6]) {
+            expect([value, await passes("<=", value)]).toEqual([value, value <= 5]);
+            expect([value, await passes(">=", value)]).toEqual([value, value >= 5]);
+        }
+        const zero = down(1, { jsonPathOperator: "<=", expectedValue: "0" }).monitors[0]!.spec;
+        expect(await jsonQueryError('{"n":0}', "n", zero.jsonOp!, zero.jsonExpected!)).toBeNull();
+    });
+
+    it("is left out, with nothing else said about it, when its comparison is too long", () => {
+        const long = { expectedValue: "x".repeat(501), proxyId: 1 };
+        const word = { type: "keyword", keyword: "x".repeat(201) };
+        for (const more of [long, word]) {
+            const plan = down(1, more);
+            expect(plan.monitors).toEqual([]);
+            expect(skipped(plan)).toEqual([expect.stringContaining("is too long for Wakebird")]);
+            expect(plan.warnings.join()).not.toContain("Site 1");
+            expect(down(1, { ...more, upsideDown: false }).monitors).toHaveLength(1);
+        }
+    });
+});
+
+describe("a window or a page that is left out", () => {
+    it("has no warning about its days, and is not said to alert when it could never run", async () => {
+        const windows = [
+            { title: "No monitor", days_of_month: '[31, 45, "lastDay1"]' },
+            { title: "No days", days_of_month: "[45]" },
+            { title: "Over", strategy: "cron", end_date: "2020-01-01 00:00:00" },
+            { title: "Off", strategy: "cron", active: 0 },
+            { title: "Missed", strategy: "cron", end_date: "2099-01-01 00:00:00" },
+            {
+                title: "Backwards",
+                strategy: "single",
+                start_date: "2099-01-02 00:00:00",
+                end_date: "2099-01-01 00:00:00",
+            },
+            {
+                title: "Large and over",
+                strategy: "recurring-interval",
+                end_date: "2020-01-01 00:00:00",
+            },
+        ].map((w, i) => ({ ...WINDOW, strategy: "recurring-day-of-month", id: i + 1, ...w }));
+        const plan = parseKumaDb(
+            dbOf({
+                monitor: Array.from({ length: 101 }, (_, i) => site(i + 1)),
+                maintenance: windows,
+                monitor_maintenance: [
+                    ...[2, 3, 4, 5, 6].map((id) => ({ id, maintenance_id: id, monitor_id: 1 })),
+                    ...Array.from({ length: 101 }, (_, i) => ({
+                        id: i + 10,
+                        maintenance_id: 7,
+                        monitor_id: i + 1,
+                    })),
+                ],
+            }),
+        );
+        expect(skipped(plan)).toEqual([
+            "window:No monitor:none of its monitors can be imported",
+            "window:No days:it has no days of the month",
+            "window:Over:it is over",
+            "window:Off:it is switched off",
+            "window:Missed:cron maintenance is not supported",
+            "window:Backwards:it has no valid start and end",
+            "window:Large and over:it is over",
+        ]);
+        expect(plan.warnings.join()).not.toMatch(/last day|day could not be read/);
+        expect(plan.skipped.filter((s) => !NEVER_RUNS.has(s.reason)).map((s) => s.name)).toEqual([
+            "Missed",
+        ]);
+    });
+
+    it("Checkmate: is switched off first, and a page that is left out has no warning about its logo", () => {
+        const plan = parseCheckmate({
+            monitors: [{ id: "1", name: "Edge", type: "ping", url: "edge.example.com" }],
+            statusPages: [{ companyName: "Gone", url: "gone", monitors: ["9"], logo: {} }],
+            maintenance: [
+                {
+                    name: "Yearly",
+                    active: false,
+                    start: "2027-08-01T01:00:00Z",
+                    end: "2027-08-01T03:00:00Z",
+                    repeat: 31_536_000_000,
+                    monitors: ["1"],
+                },
+            ],
+        });
+        expect(skipped(plan)).toEqual([
+            "page:Gone:none of its monitors can be imported",
+            "window:Yearly:it is switched off",
+        ]);
+        expect(plan.warnings).toEqual([]);
     });
 });
 

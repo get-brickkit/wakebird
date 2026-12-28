@@ -9,7 +9,7 @@ import { ImportError } from "../src/import-plan";
 import { parseKumaBackup, parseKumaDb } from "../src/import-kuma";
 import { channels, dailyStats, maintenance, monitors, statusPages } from "../src/schema";
 import { describeDatabase } from "./db";
-import { fakeNet, open as openApp, type Account } from "./helpers";
+import { fakeNet, importsOf, open as openApp, type Account } from "./helpers";
 
 const fixture = (name: string) => readFileSync(join(import.meta.dir, "fixtures", name), "utf8");
 const DAY = 86_400_000;
@@ -491,35 +491,6 @@ const open = (options: Parameters<typeof openApp>[0] = {}) =>
     openApp({ maxConnections: 1, ...options });
 type Opened = Awaited<ReturnType<typeof open>>;
 
-const upload = (
-    x: Opened,
-    who: Account,
-    fields: Record<string, string>,
-    file?: { name: string; bytes: BlobPart },
-) => {
-    const form = new FormData();
-    for (const [k, v] of Object.entries(fields)) form.append(k, v);
-    if (file) form.append("file", new File([file.bytes], file.name));
-    return x.app.handle(
-        new Request("http://localhost/api/uptime/import-preview", {
-            method: "POST",
-            headers: { cookie: who.cookie, origin: "http://localhost:5179" },
-            body: form,
-        }),
-    );
-};
-const previewOf = async (
-    x: Opened,
-    who: Account,
-    fields: Record<string, string>,
-    file?: { name: string; bytes: BlobPart },
-) => {
-    const response = await upload(x, who, fields, file);
-    if (response.status !== 200)
-        throw new Error(`preview answered ${response.status}: ${await response.text()}`);
-    return (await response.json()) as any;
-};
-
 const makeKey = (who: Account, access: "read" | "write") =>
     who.call<{ key: string }>("/api/uptime/create-api-key", { name: "agent", access });
 const tool = async (x: Opened, key: string, name: string, args: Record<string, unknown>) => {
@@ -542,18 +513,16 @@ describeDatabase("importing", () => {
     it("previews without creating anything, then applies: channels linked, monitors made, an unsupported one skipped", async () => {
         const x = await open();
         const ann = await x.signUp();
-        const preview = await previewOf(
-            x,
-            ann,
-            { source: "uptime-kuma" },
-            { name: "backup.json", bytes: fixture("kuma-1.23-backup.json") },
-        );
+        const preview = await importsOf(x, ann).preview({
+            source: "uptime-kuma",
+            file: fixture("kuma-1.23-backup.json"),
+        });
         expect(preview.counts).toMatchObject({ monitors: 7, channels: 3, pages: 0, windows: 0 });
         expect(preview.skipped).toHaveLength(3);
         expect(JSON.stringify(preview)).not.toContain("R0UTINGKEY");
         expect(await x.rows(monitors)).toHaveLength(0);
 
-        const report = await ann.call("/api/uptime/import-apply", { token: preview.token });
+        const report = await importsOf(x, ann).apply(preview.token);
         expect(report.created).toEqual({ monitors: 7, channels: 3, pages: 0, windows: 0 });
         expect(report.errors).toEqual([]);
         expect(report.pushUrls).toHaveLength(1);
@@ -573,7 +542,7 @@ describeDatabase("importing", () => {
         });
         expect(made.find((m: any) => m.name === "API health").paused).toBe(true);
         expect(made.find((m: any) => m.name === "Nightly backup").pushToken).toBeTruthy();
-        const again = await ann.raw("/api/uptime/import-apply", { token: preview.token });
+        const again = await importsOf(x, ann).applyRaw(preview.token);
         expect(again.status).toBe(400);
     });
 
@@ -623,7 +592,7 @@ describeDatabase("importing", () => {
                 },
             ],
         });
-        const preview = await previewOf(x, ann, { source: "uptime-kuma", text });
+        const preview = await importsOf(x, ann).preview({ source: "uptime-kuma", text });
         expect(preview.channels).toEqual([{ name: "Fine", kind: "ntfy" }]);
         expect(preview.counts.channels).toBe(1);
         expect(preview.skipped).toEqual(
@@ -636,7 +605,7 @@ describeDatabase("importing", () => {
         expect(JSON.stringify(preview)).not.toContain("PASSWORD");
         expect(preview.warnings).toContainEqual(expect.stringContaining("header"));
 
-        const report = await ann.call("/api/uptime/import-apply", { token: preview.token });
+        const report = await importsOf(x, ann).apply(preview.token);
         expect(report.created).toMatchObject({ monitors: 1, channels: 1 });
         expect(report.errors).toEqual([]);
         const [site] = await x.rows(monitors);
@@ -653,8 +622,7 @@ describeDatabase("importing", () => {
         site.tags = [{ name: `${"x".repeat(29)}\u{1f525}`, color: "#059669" }];
         backup.monitorList = [site];
         const text = JSON.stringify(backup);
-        const { token } = await previewOf(x, ann, { source: "uptime-kuma", text });
-        const report = await ann.call("/api/uptime/import-apply", { token });
+        const { report } = await importsOf(x, ann).run({ source: "uptime-kuma", text });
         expect(report.errors).toEqual([]);
         expect(await x.rows(monitors)).toMatchObject([
             { name: "Website", tags: [{ name: "x".repeat(29) }] },
@@ -664,10 +632,8 @@ describeDatabase("importing", () => {
     it("skips what is already there, and says so, when the same file is imported twice", async () => {
         const x = await open();
         const ann = await x.signUp();
-        const run = async () => {
-            const p = await previewOf(x, ann, { source: "gatus", text: fixture("gatus.yaml") });
-            return ann.call("/api/uptime/import-apply", { token: p.token });
-        };
+        const run = async () =>
+            (await importsOf(x, ann).run({ source: "gatus", text: fixture("gatus.yaml") })).report;
         const first = await run();
         expect(first.created.monitors).toBe(8);
         const second = await run();
@@ -687,8 +653,8 @@ describeDatabase("importing", () => {
     it("applies Gatus: a placeholder URL is left out before the import and the rest goes on, with the weekly window and its interval", async () => {
         const x = await open();
         const ann = await x.signUp();
-        const p = await previewOf(x, ann, { source: "gatus", text: fixture("gatus.yaml") });
-        const report = await ann.call("/api/uptime/import-apply", { token: p.token });
+        const p = await importsOf(x, ann).preview({ source: "gatus", text: fixture("gatus.yaml") });
+        const report = await importsOf(x, ann).apply(p.token);
         expect(p.skipped.map((s: any) => `${s.kind}:${s.name}`)).toContain("channel:Discord");
         expect(report.errors).toEqual([]);
         expect(report.created).toMatchObject({ channels: 2, windows: 1 });
@@ -708,9 +674,9 @@ describeDatabase("importing", () => {
         const x = await open();
         const ann = await x.signUp();
         const bytes = kumaDb(1);
-        const p = await previewOf(x, ann, { source: "uptime-kuma" }, { name: "kuma.db", bytes });
+        const p = await importsOf(x, ann).preview({ source: "uptime-kuma", file: bytes });
         expect(p.counts).toMatchObject({ monitors: 2, pages: 1, windows: 2, historyDays: 2 });
-        const report = await ann.call("/api/uptime/import-apply", { token: p.token });
+        const report = await importsOf(x, ann).apply(p.token);
         expect(report.errors).toEqual([]);
         expect(report.created).toEqual({ monitors: 2, channels: 1, pages: 1, windows: 2 });
         expect(report.domains).toEqual([
@@ -747,11 +713,7 @@ describeDatabase("importing", () => {
         const bob = await x.signUp();
         const bytes = kumaDb(1);
         const apply = async (who: Account) =>
-            who.call("/api/uptime/import-apply", {
-                token: (
-                    await previewOf(x, who, { source: "uptime-kuma" }, { name: "kuma.db", bytes })
-                ).token,
-            });
+            (await importsOf(x, who).run({ source: "uptime-kuma", file: bytes })).report;
         await apply(ann);
         const report = await apply(bob);
         expect(report.created.pages).toBe(1);
@@ -777,21 +739,17 @@ describeDatabase("importing", () => {
                 },
             ],
         });
-        const run = async () => {
-            const { token } = await previewOf(x, ann, { source: "uptime-kuma", text });
-            return ann.call("/api/uptime/import-apply", { token });
-        };
+        const run = async () =>
+            (await importsOf(x, ann).run({ source: "uptime-kuma", text })).report;
         expect((await run()).created.monitors).toBe(2);
         const again = await run();
         expect(again.created.monitors).toBe(0);
         expect(again.skipped).toHaveLength(2);
 
-        const file = { name: "kuma.db", bytes: kumaDb(1) };
+        const file = kumaDb(1);
         const reports = [];
-        for (const who of [ann, bob]) {
-            const { token } = await previewOf(x, who, { source: "uptime-kuma" }, file);
-            reports.push(await who.call("/api/uptime/import-apply", { token }));
-        }
+        for (const who of [ann, bob])
+            reports.push((await importsOf(x, who).run({ source: "uptime-kuma", file })).report);
         const moved = /Acme status: the address \/status\/main is taken, so the page is at /;
         expect(reports[0].warnings.some((w: string) => moved.test(w))).toBe(false);
         expect(reports[1].warnings.some((w: string) => moved.test(w))).toBe(true);
@@ -808,8 +766,8 @@ describeDatabase("importing", () => {
         });
         const { id } = (await sent.json()) as { id: string };
         await eve.raw("/api/auth/organization/accept-invitation", { invitationId: id });
-        const p = await previewOf(x, eve, { source: "gatus", text: fixture("gatus.yaml") });
-        expect((await eve.raw("/api/uptime/import-apply", { token: p.token })).status).toBe(403);
+        const p = await importsOf(x, eve).preview({ source: "gatus", text: fixture("gatus.yaml") });
+        expect((await importsOf(x, eve).applyRaw(p.token)).status).toBe(403);
         expect(await x.rows(monitors)).toHaveLength(0);
     });
 
@@ -817,12 +775,12 @@ describeDatabase("importing", () => {
         const x = await open();
         const ann = await x.signUp();
         const bob = await x.signUp();
-        const bad = await upload(x, ann, { source: "gatus", text: "nope: 1" });
+        const bad = await importsOf(x, ann).upload({ source: "gatus", text: "nope: 1" });
         expect(bad.status).toBe(400);
         expect(await bad.text()).toMatch(/no endpoints/);
-        const p = await previewOf(x, ann, { source: "gatus", text: fixture("gatus.yaml") });
-        expect((await bob.raw("/api/uptime/import-apply", { token: p.token })).status).toBe(400);
-        expect((await ann.raw("/api/uptime/import-apply", { token: p.token })).status).toBe(200);
+        const p = await importsOf(x, ann).preview({ source: "gatus", text: fixture("gatus.yaml") });
+        expect((await importsOf(x, bob).applyRaw(p.token)).status).toBe(400);
+        expect((await importsOf(x, ann).applyRaw(p.token)).status).toBe(200);
     });
 
     it("pulls from a running Checkmate through the SSRF guard, and never stores the password", async () => {
@@ -890,7 +848,7 @@ describeDatabase("importing", () => {
         try {
             const x = await open({ net: fakeNet({ "checkmate.test": ["127.0.0.1"] }, () => true) });
             const ann = await x.signUp();
-            const p = await previewOf(x, ann, {
+            const p = await importsOf(x, ann).preview({
                 source: "checkmate",
                 baseUrl: `http://checkmate.test:${server.port}`,
                 email: "me@example.com",
@@ -907,7 +865,7 @@ describeDatabase("importing", () => {
                 email: "me@example.com",
                 password: "hunter2-hunter2",
             });
-            const report = await ann.call("/api/uptime/import-apply", { token: p.token });
+            const report = await importsOf(x, ann).apply(p.token);
             expect(report.created).toEqual({ monitors: 2, channels: 1, pages: 1, windows: 2 });
             const [first] = (await x.rows(monitors)).filter(
                 (m: any) => m.name === "Marketing site",
@@ -937,7 +895,7 @@ describeDatabase("importing", () => {
             net: fakeNet({ "inside.test": ["10.0.0.5"] }, (a) => !a.startsWith("10.")),
         });
         const ann = await x.signUp();
-        const response = await upload(x, ann, {
+        const response = await importsOf(x, ann).upload({
             source: "checkmate",
             baseUrl: "http://inside.test:8080",
             email: "a@example.com",
@@ -956,7 +914,7 @@ describeDatabase("importing", () => {
         try {
             const x = await open({ net: fakeNet({ "checkmate.test": ["127.0.0.1"] }, () => true) });
             const ann = await x.signUp();
-            const response = await upload(x, ann, {
+            const response = await importsOf(x, ann).upload({
                 source: "checkmate",
                 baseUrl: `http://checkmate.test:${server.port}`,
                 email: "a@example.com",

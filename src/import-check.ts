@@ -8,11 +8,14 @@ import {
     counted,
     isObject,
     labelOf,
+    NEVER_RUNS,
+    NO_MONITORS,
     SWITCHED_OFF,
     type Plan,
     type PlanMonitor,
     type PlanPage,
     type PlanWindow,
+    type ReadyPlan,
 } from "./import-plan";
 import { matchMonitors, type Matches, type MonitorRow } from "./same-monitor";
 import { maintenance, monitors, statusPages } from "./schema";
@@ -21,7 +24,7 @@ import { maintenanceResource } from "./services/uptime/resources/maintenance/mai
 import { monitor, monitorProblem } from "./services/uptime/resources/monitor/monitor.resource";
 import { statusPage } from "./services/uptime/resources/status-page/status-page.resource";
 import type { Net } from "./ssrf";
-import { monitorFields } from "./writes";
+import { isSlugFor, monitorFields } from "./writes";
 
 /** What creating gets. The preview checks the same, so that it promises nothing that is refused later. */
 export const monitorInput = (m: PlanMonitor) => {
@@ -46,10 +49,12 @@ export const pageInput = (p: PlanPage, idsOf: (refs: readonly string[]) => strin
     ...(p.logoUrl ? { logoUrl: p.logoUrl } : {}),
 });
 export const windowInput = (
-    { monitorRefs: _refs, shownOn: _pages, ...rest }: PlanWindow,
+    { monitorRefs: _refs, shownOn: _pages, ...rest }: PlanWindow & { id?: string },
     monitorIds: string[],
 ) => ({
-    ...Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)),
+    ...Object.fromEntries(
+        Object.entries(rest).filter(([name, v]) => name !== "id" && v !== undefined),
+    ),
     monitorIds,
 });
 
@@ -138,8 +143,6 @@ async function problemOf(net: Net, m: PlanMonitor): Promise<string | null> {
     }
 }
 
-const NO_MONITORS = "none of its monitors can be imported";
-
 /** A page that visitors can open. `ref` is the one it had in the file, if it was there. */
 type Shown = { ref: string | undefined; ids: ReadonlySet<string> };
 /**
@@ -155,7 +158,7 @@ const unexposed = (pages: readonly Shown[]) => {
             if (list) list.push(ref);
             else refsWith.set(id, [ref]);
         }
-    return (w: PlanWindow, ids: readonly string[]): PlanWindow => {
+    return <W extends PlanWindow>(w: W, ids: readonly string[]): W => {
         const showed = new Set<string | undefined>(w.shownOn);
         const isPublic =
             [...showed].some((ref) => refs.has(ref)) &&
@@ -165,8 +168,21 @@ const unexposed = (pages: readonly Shown[]) => {
 };
 const refsOf = (p: PlanPage) => p.groups.flatMap((g) => g.monitorRefs);
 
-/** A window that did nothing for the monitors of the plan before either. */
-const isMissed = (reason: string) => reason !== NO_MONITORS && !reason.startsWith(SWITCHED_OFF);
+type PageRow = Pick<
+    typeof statusPages.$inferSelect,
+    "id" | "title" | "slug" | "groups" | "passwordHash"
+>;
+const idsOn = (row: PageRow) => row.groups.flatMap((g) => g.monitorIds);
+/** Whether an earlier import made the page that is there from this one. */
+const isMadeFrom = (p: PlanPage, row: PageRow, madeOf: (ref: string) => readonly string[]) => {
+    if (p.title !== row.title) return false;
+    if (p.slug === row.slug) return true;
+    // Its address was taken, so it got one from its title. A person can have made such a page too, so it may show
+    // nothing that this one does not.
+    const own = new Set(refsOf(p).flatMap(madeOf));
+    const ids = idsOn(row);
+    return isSlugFor(row.slug, p.title) && ids.length > 0 && ids.every((id) => own.has(id));
+};
 
 const silentNote = (list: readonly PlanMonitor[], channels: Plan["channels"]) => {
     const refs = new Set(channels.map((c) => c.ref));
@@ -226,13 +242,15 @@ export async function checkPlan(plan: Plan, realNet: Net): Promise<Plan> {
     const windows = plan.maintenance.flatMap((w) => {
         const window = { ...w, monitorRefs: inPlan(w.monitorRefs) };
         const input = windowInput(window, window.monitorRefs);
-        return keep(
-            "window",
-            w.title,
+        const problem =
             window.monitorRefs.length === 0
                 ? NO_MONITORS
                 : (schemaProblem(maintenanceResource.create, input) ??
-                      windowProblem(input as unknown as Window)),
+                  windowProblem(input as unknown as Window));
+        return keep(
+            "window",
+            w.title,
+            problem === null || w.active ? problem : SWITCHED_OFF,
             asPublic(window, window.monitorRefs),
         );
     });
@@ -250,24 +268,35 @@ export async function checkPlan(plan: Plan, realNet: Net): Promise<Plan> {
     };
 }
 
-/** Which monitors of the plan are there already. One that is called has a new address each time, so it is always new. */
+const isCalled = (type: MonitorType) => MONITOR_KINDS[type].address === "secret";
+/**
+ * Which monitors of the plan are there already: `own` are those that this import made before it was stopped, by ref, and
+ * the others are compared. One that is called has a new address each time, so it is always new.
+ */
 export async function existingMonitors(
     db: any,
     orgId: string,
-    plan: Plan,
-): Promise<Matches<MonitorRow> & { isFirst: boolean }> {
+    plan: ReadyPlan,
+): Promise<Matches<MonitorRow> & { rows: readonly MonitorRow[]; own: Map<string, MonitorRow> }> {
     const rows: MonitorRow[] = await db
         .select()
         .from(monitors)
         .where(eq(monitors.orgId, orgId))
         .orderBy(monitors.createdAt, monitors.id);
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const own = new Map(
+        plan.monitors.flatMap((m) => {
+            const row = byId.get(m.id);
+            return row ? [[m.ref, row] as const] : [];
+        }),
+    );
+    const planned = new Set(plan.monitors.map((m) => m.id));
     const wanted = plan.monitors
+        .filter((m) => !byId.has(m.id))
         .map((m) => ({ ref: m.ref, fields: monitorInput(m) as Record<string, unknown> }))
-        .filter(
-            ({ fields }) =>
-                MONITOR_KINDS[(fields.type ?? "http") as MonitorType].address !== "secret",
-        );
-    return { ...matchMonitors(rows, wanted), isFirst: rows.length === 0 };
+        .filter(({ fields }) => !isCalled((fields.type ?? "http") as MonitorType));
+    const others = rows.filter((row) => !planned.has(row.id));
+    return { ...matchMonitors(others, wanted), rows, own };
 }
 
 /** What the matching could not be sure of, by name. Only the names of settings are told: a value may be a secret. */
@@ -315,16 +344,28 @@ const NOT_SHOWN =
     "Wakebird shows a maintenance window on every status page with one of its monitors, or on none. These were not public on all of them, or not public at all, so they come with Show on status pages off: your monitors stay quiet, and no visitor sees the title or the times, also not where they were public before. You can switch it on in Maintenance";
 
 /** What only the team's own data can tell: which monitors are there already, and what visitors would newly see. */
-export async function comparePlan(db: any, orgId: string, plan: Plan): Promise<Plan> {
+export async function comparePlan(db: any, orgId: string, plan: ReadyPlan): Promise<ReadyPlan> {
     const matches = await existingMonitors(db, orgId, plan);
-    const existing = matches.same;
+    const existing = new Map(matches.same);
+    for (const [ref, row] of matches.own) existing.set(ref, { row, differs: [] });
     const skipped = [...plan.skipped];
     const notes: string[] = [];
     let { statusPages: pages, maintenance: windows, warnings } = plan;
-    if (!matches.isFirst) {
+    if (matches.rows.length > 0) {
         const now = Date.now();
         const specOf = new Map(plan.monitors.map((m) => [m.ref, m.spec]));
         const idOf = (ref: string) => existing.get(ref)?.row.id ?? ref;
+        const called = Map.groupBy(
+            matches.rows.filter((row) => isCalled(row.type)),
+            (row) => `${row.type} ${row.name}`,
+        );
+        /** What an earlier import can have made of it. One that is called is made again each time. */
+        const madeOf = (ref: string): readonly string[] => {
+            const found = existing.get(ref);
+            const { type, name } = specOf.get(ref) ?? {};
+            const earlier = (called.get(`${type} ${name}`) ?? []).map((row) => row.id);
+            return found ? [found.row.id, ...earlier] : earlier;
+        };
         const running: (typeof maintenance.$inferSelect)[] = (
             await db.select().from(maintenance).where(eq(maintenance.orgId, orgId))
         ).filter(
@@ -340,12 +381,30 @@ export async function comparePlan(db: any, orgId: string, plan: Plan): Promise<P
         for (const w of plan.maintenance)
             for (const ref of w.shownOn ?? [])
                 shownThere.set(ref, (shownThere.get(ref) ?? new Set()).add(w.title));
+        const there: PageRow[] = await db
+            .select({
+                id: statusPages.id,
+                title: statusPages.title,
+                slug: statusPages.slug,
+                groups: statusPages.groups,
+                passwordHash: statusPages.passwordHash,
+            })
+            .from(statusPages)
+            .where(eq(statusPages.orgId, orgId));
+        const byId = new Map(there.map((row) => [row.id, row]));
         pages = pages.flatMap((p) => {
             const known = shownThere.get(p.ref ?? "");
+            /** Visitors of the page that an earlier import made see its name and its maintenance already. */
+            const seen = new Set(
+                there
+                    .filter((row) => !row.passwordHash && isMadeFrom(p, row, madeOf))
+                    .flatMap(idsOn),
+            );
             const isFit = (ref: string) => {
                 const found = existing.get(ref);
                 if (!found) return true;
                 const { row } = found;
+                if (seen.has(row.id)) return true;
                 const spec = specOf.get(ref)!;
                 const isOther = row.name !== (spec.name ?? "Monitor").slice(0, 100);
                 const titles = [...(windowsOf.get(row.id) ?? [])];
@@ -353,12 +412,19 @@ export async function comparePlan(db: any, orgId: string, plan: Plan): Promise<P
                 skipped.push({
                     kind: "line",
                     name: `${labelOf(spec)} (${p.title})`,
-                    reason: isOther
-                        ? "visitors would see the name of another monitor, which is already there"
-                        : "visitors would see maintenance of the monitor that is already there",
+                    reason: `visitors would see ${isOther ? "the name of another monitor, which is already there" : "maintenance of the monitor that is already there"}. Add it to the page yourself if they may`,
                 });
                 return false;
             };
+            const made = byId.get(p.id);
+            if (made) {
+                // Made before the import was stopped. It only says again which lines it left out.
+                const shown = new Set(idsOn(made));
+                refsOf(p)
+                    .filter((ref) => !shown.has(idOf(ref)))
+                    .forEach(isFit);
+                return [p];
+            }
             const groups = p.groups
                 .map((g) => ({ ...g, monitorRefs: g.monitorRefs.filter(isFit) }))
                 .filter((g) => g.monitorRefs.length > 0);
@@ -367,45 +433,34 @@ export async function comparePlan(db: any, orgId: string, plan: Plan): Promise<P
             return [];
         });
 
-        const there: { title: string; slug: string; groups: { monitorIds: string[] }[] }[] =
-            await db
-                .select({
-                    title: statusPages.title,
-                    slug: statusPages.slug,
-                    groups: statusPages.groups,
-                })
-                .from(statusPages)
-                .where(eq(statusPages.orgId, orgId));
         const asPublic = unexposed([
             ...pages.map((p) => ({
                 ref: p.ref,
                 ids: new Set(refsOf(p).map(idOf)),
             })),
-            ...there.map((row) => {
-                // Only the page that an earlier import made from the same page of the file.
-                const twin = plan.statusPages.find(
-                    (p) => p.slug === row.slug && p.title === row.title,
-                );
-                return {
-                    ref: twin?.ref,
-                    ids: new Set(row.groups.flatMap((g) => g.monitorIds)),
-                };
-            }),
+            ...there.map((row) => ({
+                ref: plan.statusPages.find((p) => p.id === row.id || isMadeFrom(p, row, madeOf))
+                    ?.ref,
+                ids: new Set(idsOn(row)),
+            })),
         ]);
         windows = windows.map((w) => asPublic(w, w.monitorRefs.map(idOf)));
 
-        const fresh = plan.monitors.filter((m) => !existing.has(m.ref));
+        const fresh = plan.monitors.filter((m) => !matches.same.has(m.ref));
         const names = counted(fresh.map((m) => labelOf(m.spec))) || "none";
-        const count = [...existing.values()].filter((found) => !found.differs.length).length;
+        const count = [...matches.same.values()].filter((found) => !found.differs.length).length;
         const kept =
             count === 0
                 ? "None of these monitors is already there with the same settings."
                 : count === 1
                   ? "1 of these monitors is already there and is kept."
                   : `${count} of these monitors are already there and are kept.`;
-        notes.push(
-            `${kept} New: ${names}. Push monitors, status pages and maintenance windows are always created again, so delete the copies you do not need.`,
-        );
+        // On the next press of an import that was stopped, only its own can be there.
+        const hasOthers = matches.rows.length > matches.own.size;
+        if (hasOthers)
+            notes.push(
+                `${kept} New: ${names}. Push monitors, status pages and maintenance windows are always created again, so delete the copies you do not need.`,
+            );
         // A monitor that is kept has its own channels.
         const before = silentNote(plan.monitors, plan.channels);
         const after = silentNote(fresh, plan.channels);
@@ -414,7 +469,7 @@ export async function comparePlan(db: any, orgId: string, plan: Plan): Promise<P
     notes.push(...doubts({ ...plan, maintenance: windows }, matches));
     const hidden = windows.filter((w) => w.showOnStatusPages === false);
     if (hidden.length > 0) notes.push(`${NOT_SHOWN}: ${counted(hidden.map((w) => w.title))}`);
-    const missed = skipped.filter((s) => s.kind === "window" && isMissed(s.reason));
+    const missed = skipped.filter((s) => s.kind === "window" && !NEVER_RUNS.has(s.reason));
     if (missed.length > 0) notes.push(`${ALERTS_DURING}: ${counted(missed.map((s) => s.name))}`);
     return {
         ...plan,

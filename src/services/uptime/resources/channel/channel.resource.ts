@@ -13,7 +13,7 @@ import { CHANNEL_KINDS } from "../../../../schema";
 import { channels } from "./channels.table";
 import { refuseTarget, type Net } from "../../../../ssrf";
 import { Actor } from "../../actor";
-import { dropUnset, error, oneOf, inOrg, type Hook } from "../../shared";
+import { dropUnset, error, oneOf, inOrg, type Hook, ownRow } from "../../shared";
 import { Network } from "../../context";
 import { uptime } from "../../uptime.service";
 
@@ -64,7 +64,7 @@ export const channel = Brick.crud(uptime, {
     },
     hooks: {
         beforeCreate: function* ({ data }: Omit<Hook, "id">) {
-            data.orgId = (yield* Actor).org.id;
+            yield* ownRow(data);
             const { net } = yield* Network;
             const made = yield* Effect.promise(() =>
                 channelConfig(net, data.kind as ChannelKind, data.config),

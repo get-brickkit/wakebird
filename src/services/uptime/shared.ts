@@ -7,7 +7,7 @@ import { ApiError } from "../../api";
 import { ImportError } from "../../import-plan";
 import { channels } from "./resources/channel/channels.table";
 import { monitors } from "./resources/monitor/monitors.table";
-import { Actor } from "./actor";
+import { Actor, NewId } from "./actor";
 
 export const oneOf = (values: readonly string[]) =>
     Schema.Literals(values).annotate({ message: `Expected one of: ${values.join(", ")}` });
@@ -65,6 +65,16 @@ export const ownIds = (
 
 /** For a hook of `crud()` where a field takes another type than its column holds, and the hook turns one into the other. */
 export type Hook = { id: unknown; data: Record<string, unknown>; tx: any };
+
+/** For `beforeCreate`: the row is of the caller's team, and has the id that was chosen for it, if one was. */
+export const ownRow = (data: Record<string, unknown>) =>
+    Effect.gen(function* () {
+        const org = (yield* Actor).org.id;
+        data.orgId = org;
+        const id = yield* NewId;
+        if (id !== undefined) data.id = id;
+        return org;
+    });
 
 /**
  * Brick hands a `null` that a field does not take to the hooks as `undefined`, and an update of nothing else fails in

@@ -1011,7 +1011,7 @@ A maintenance window comes along as [private](/docs/incidents#private-windows) u
 
 A window that Wakebird cannot repeat in the same way is left out. **Your monitors will alert during this maintenance.** Add a window yourself, or pause the monitors for that time.
 
-A line of a status page is left out when visitors would see something of a monitor that is already there: another name, or its public maintenance. The rest of the page is imported.
+A line of a status page is left out when visitors would see something of a monitor that is already there: another name, or its public maintenance. It stays if the page that an earlier import made from the same page shows that monitor already, without a password. The rest of the page is imported. Add the monitor to the page yourself if visitors may see it.
 
 ## If you import a second time
 
@@ -1039,6 +1039,10 @@ Delete what is there twice:
 - **Push monitors:** keep the old one, which your job already calls, and delete the new one.
 - **Maintenance:** keep the new window. Add the old push monitors you kept to it, and delete the old window. If the new window is private and the old one is not, that is because it was not public on every page with its monitors. If visitors may see it on all of them, choose Show on status pages in its menu.
 - **Status pages:** the old page keeps its address and its domain. Add the missing monitors to it, and delete the new page.
+
+## If the import stops
+
+When the database does not answer, the import stops and says how much was created. The preview stays for 30 minutes, as long as the server keeps running: only with \`REDIS_URL\` does it survive a restart. Press Import now again: it goes on where it stopped, and creates nothing twice. It looks at your team's data again first. What you deleted since is not created again, and the report names it. A monitor that somebody added since is kept, as at a first import. An agent that uses \`import_config\` cannot go on. Its report says what was created, and the one thing it stopped at may be there too.
 
 ## What the report says
 

@@ -6,7 +6,7 @@ import { MAINTENANCE_KINDS } from "../../../../schema";
 import { maintenance } from "./maintenance.table";
 import { monitors } from "../monitor/monitors.table";
 import { Actor } from "../../actor";
-import { dropUnset, error, oneOf, Ids, inOrg, ownIds } from "../../shared";
+import { dropUnset, error, oneOf, Ids, inOrg, ownIds, ownRow } from "../../shared";
 import { uptime } from "../../uptime.service";
 
 const MaybeDate = Schema.NullOr(Schema.String.check(Schema.isMaxLength(10)));
@@ -82,8 +82,7 @@ export const maintenanceResource = Brick.crud(uptime, {
     },
     hooks: {
         beforeCreate: function* ({ data, tx }) {
-            const org = (yield* Actor).org.id;
-            data.orgId = org;
+            const org = yield* ownRow(data);
             blankToNull(data);
             data.activatedAt = Date.now();
             const problem = windowProblem(data as never);

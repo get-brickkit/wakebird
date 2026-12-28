@@ -29,7 +29,7 @@ import { parseMatchers } from "../../../../alertmanager";
 import { monitors } from "./monitors.table";
 import { refuseTarget, type Net } from "../../../../ssrf";
 import { Actor } from "../../actor";
-import { dropUnset, error, oneOf, HOST, Ids, inOrg, ownIds, type Hook } from "../../shared";
+import { dropUnset, error, oneOf, HOST, Ids, inOrg, ownIds, type Hook, ownRow } from "../../shared";
 import { Db, Network } from "../../context";
 import { Probe } from "../../../../probe";
 import { chosenParts, pageAddress, refusalOf } from "../../../../status-page";
@@ -451,8 +451,7 @@ export const monitor = Brick.crud(uptime, {
             if ("type" in data && data.type === undefined)
                 error.BAD_REQUEST("Choose what to check: type cannot be null");
             dropUnset(data);
-            const org = (yield* Actor).org.id;
-            data.orgId = org;
+            const org = yield* ownRow(data);
             refuseFraming(data.headers);
             const type = (data.type ?? "http") as MonitorType;
             if (MONITOR_KINDS[type].address === "secret")

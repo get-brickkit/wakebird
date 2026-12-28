@@ -10,7 +10,12 @@ import {
     ImportError,
     Losses,
     NOT_COMPARED,
+    IS_OVER,
     NOT_PUBLISHED,
+    NO_MONITORS,
+    NO_MONTH_DAYS,
+    NO_START,
+    NO_WEEKDAYS,
     SWITCHED_OFF,
     bool,
     clamp,
@@ -24,6 +29,7 @@ import {
     tagColor,
     toNumber,
     withoutEqual,
+    withoutEqualExact,
     warn,
     type Plan,
     type PlanWindow,
@@ -337,6 +343,19 @@ const SIMPLE_PATH = /^\$?(?:[\w-]+)?(?:\.[\w-]+|\[\d+\])*$/;
 
 const nameOf = (m: Row) => text(m, "name") || `Monitor ${m.id}`;
 
+const MAX_KEYWORD = 200;
+const queryOf = (m: Row) => ({
+    path: text(m, "jsonPath", "json_path") || "$",
+    value: text(m, "expectedValue", "expected_value"),
+});
+/** Whether Wakebird has no room for what the answer is compared with. */
+const isTooLong = (m: Row, type: string) => {
+    if (type === "keyword") return text(m, "keyword").length > MAX_KEYWORD;
+    if (type !== "json-query") return false;
+    const { path, value } = queryOf(m);
+    return path.length > 200 || value.length > 500;
+};
+
 /** What Uptime Kuma does for a website and Wakebird does not. */
 function httpLosses(losses: Losses, name: string, m: Row, type: string) {
     if (isSet(pick(m, "cacheBust", "cache_bust")))
@@ -591,6 +610,11 @@ function readMonitor(
     const parent = family.parentOf(m);
     const name = labelOf({ name: nameOf(m), group: parent && nameOf(parent) });
     const skip = (reason: string) => void plan.skipped.push({ kind: "monitor", name, reason });
+    const isUpsideDown = bool(pick(m, "upsideDown", "upside_down"));
+    if (isUpsideDown && isTooLong(m, type))
+        return skip(
+            "what it compares the answer with is too long for Wakebird. Without that, a monitor that is upside down would report a good answer as down",
+        );
     const spec: MonitorSpec = { name: losses.cut(nameOf(m), 100, name, "name") };
     const hostname = text(m, "hostname");
     const url = text(m, "url");
@@ -731,13 +755,13 @@ function readMonitor(
             const keyword = text(m, "keyword");
             const isInverted = bool(pick(m, "invertKeyword", "invert_keyword"));
             // Cut short, it would refuse more answers than before.
-            if (isInverted && keyword.length > 200) losses.add(NOT_COMPARED, name, "too long");
+            if (isInverted && isTooLong(m, type)) losses.add(NOT_COMPARED, name, "too long");
             else {
-                spec.keyword = losses.cut(keyword, 200, name, "keyword");
+                spec.keyword = losses.cut(keyword, MAX_KEYWORD, name, "keyword");
                 spec.keywordMode = isInverted ? "exclude" : "include";
             }
         }
-        if (type === "json-query") jsonQuery(losses, name, m, spec);
+        if (type === "json-query") jsonQuery(losses, name, m, spec, isUpsideDown);
         httpLosses(losses, name, m, type);
         if (isSet(pick(m, "expiryNotification", "expiry_notification")) && url.startsWith("https"))
             losses.add(
@@ -745,7 +769,7 @@ function readMonitor(
                 name,
             );
     }
-    spec.invert = bool(pick(m, "upsideDown", "upside_down"));
+    spec.invert = isUpsideDown;
     if (spec.invert && type === "push")
         losses.add("Push monitors cannot be upside down in Wakebird", name);
     if (parent) spec.group = losses.cut(nameOf(parent), 60, name, "group name");
@@ -761,22 +785,21 @@ function readMonitor(
     });
 }
 
-function jsonQuery(losses: Losses, name: string, m: Row, spec: MonitorSpec) {
-    const path = text(m, "jsonPath", "json_path") || "$";
+function jsonQuery(losses: Losses, name: string, m: Row, spec: MonitorSpec, isUpsideDown: boolean) {
+    const { path, value } = queryOf(m);
     if (!SIMPLE_PATH.test(path))
         losses.add(
             "The JSON query is an expression, and Wakebird reads a plain path such as data.items[0].status. Check these",
             name,
         );
     const op = text(m, "jsonPathOperator", "json_path_operator") || "==";
-    const [mapped, expected] = withoutEqual(op, text(m, "expectedValue", "expected_value"));
-    if (path.length > 200 || expected.length > 500)
-        return losses.add(NOT_COMPARED, name, "too long");
+    if (isTooLong(m, "json-query")) return losses.add(NOT_COMPARED, name, "too long");
+    const [mapped, expected] = (isUpsideDown ? withoutEqualExact : withoutEqual)(op, value);
     spec.jsonPath = path;
     spec.jsonExpected = expected;
     const known = JSON_OPS.find((x) => x === op);
     spec.jsonOp = JSON_OPS.find((x) => x === mapped) ?? "==";
-    if (!known)
+    if (!known && !(isUpsideDown && mapped !== op))
         losses.add(
             "The comparison of a JSON value is not supported, so a near one is used",
             name,
@@ -875,10 +898,10 @@ function readKumaDb(db: Database, now: number): Plan {
         throw new ImportError("This database has no monitor table: is it Uptime Kuma's kuma.db?");
     const plan = emptyPlan("uptime-kuma");
     const losses = new Losses(plan);
-    const all = (table: string, order = ""): Row[] => {
+    const all = (table: string, rest = ""): Row[] => {
         if (!tables.has(table)) return [];
         try {
-            return db.query(`SELECT * FROM "${table}" ${order}`).all() as Row[];
+            return db.query(`SELECT * FROM "${table}" ${rest}`).all() as Row[];
         } catch {
             if (table === "monitor")
                 throw new ImportError("The monitors in that database could not be read.");
@@ -1026,7 +1049,7 @@ function readKumaDb(db: Database, now: number): Plan {
     }
 
     // The settings hold secrets too, so only this one is read.
-    const saved = all("setting").find((s) => s.key === "serverTimezone");
+    const [saved] = all("setting", "WHERE key = 'serverTimezone'");
     const serverZone = str(saved?.value).replace(/^"(.*)"$/, "$1");
     const monitorsOf = Map.groupBy(all("monitor_maintenance"), (x) => x.maintenance_id);
     const pagesOf = Map.groupBy(all("maintenance_status_page"), (x) => x.maintenance_id);
@@ -1040,6 +1063,8 @@ function readKumaDb(db: Database, now: number): Plan {
             const skip = (reason: string) =>
                 void plan.skipped.push({ kind: "window", name, reason });
             const strategy = str(w.strategy);
+            // Said only when the window comes along: there is nothing to check in one that does not.
+            const notes: string[] = [];
             const wanted = str(w.timezone);
             const zone = wanted === "" || wanted === "SAME_AS_SERVER" ? serverZone : wanted;
             const tz = validTimezone(zone) ? zone : "UTC";
@@ -1068,12 +1093,10 @@ function readKumaDb(db: Database, now: number): Plan {
                     case "single": {
                         const a = civil(str(w.start_date));
                         const b = civil(str(w.end_date));
-                        if (!a || !b) return "it has no start or end date";
-                        return {
-                            kind: "once",
-                            startsAt: zonedToUtc({ y: a.y, m: a.m, d: a.d }, a.hh, a.mm, tz),
-                            endsAt: zonedToUtc({ y: b.y, m: b.m, d: b.d }, b.hh, b.mm, tz),
-                        };
+                        if (!a || !b) return NO_START;
+                        const startsAt = zonedToUtc({ y: a.y, m: a.m, d: a.d }, a.hh, a.mm, tz);
+                        const endsAt = zonedToUtc({ y: b.y, m: b.m, d: b.d }, b.hh, b.mm, tz);
+                        return endsAt > startsAt ? { kind: "once", startsAt, endsAt } : NO_START;
                     }
                     case "recurring-interval":
                         return int(w, 1, "interval_day") === 1
@@ -1085,8 +1108,8 @@ function readKumaDb(db: Database, now: number): Plan {
                         const weekdays = listed
                             .filter((d) => d !== null && Number.isInteger(d) && d >= 0 && d <= 7)
                             .map((d) => d! % 7);
-                        if (weekdays.length < listed.length) losses.add(UNREAD_DAY, name);
-                        if (weekdays.length === 0) return "it has no weekdays";
+                        if (weekdays.length < listed.length) notes.push(UNREAD_DAY);
+                        if (weekdays.length === 0) return NO_WEEKDAYS;
                         return { ...timing, kind: "weekly", weekdays };
                     }
                     case "recurring-day-of-month": {
@@ -1100,18 +1123,16 @@ function readKumaDb(db: Database, now: number): Plan {
                         if (monthDays.length === 0)
                             return days.some(isLast)
                                 ? "it repeats on the last day of the month only"
-                                : "it has no days of the month";
+                                : NO_MONTH_DAYS;
                         if (days.some((d) => typeof d === "number" && !monthDays.includes(d)))
-                            losses.add(UNREAD_DAY, name);
+                            notes.push(UNREAD_DAY);
                         if (days.some(isLast))
-                            losses.add(
+                            notes.push(
                                 "Maintenance on the last day of the month was not copied, only on the numbered days",
-                                name,
                             );
                         if (monthDays.some((d) => d > 28))
-                            losses.add(
+                            notes.push(
                                 "In a month without the day, maintenance runs on its last day. Uptime Kuma skips that month",
-                                name,
                             );
                         return { ...timing, kind: "monthly", monthDays };
                     }
@@ -1119,10 +1140,16 @@ function readKumaDb(db: Database, now: number): Plan {
                         return `${strategy || "this"} maintenance is not supported`;
                 }
             })();
-            if (typeof window === "string") return skip(bool(w.active) ? window : SWITCHED_OFF);
+            const lastDay = strategy === "manual" ? undefined : timing.activeUntil;
+            // A day more than the server has: it can be yesterday there.
+            const isOver = lastDay !== undefined && lastDay < dayOf(now - DAY_MS);
+            const lose = (reason: string) =>
+                skip(!bool(w.active) ? SWITCHED_OFF : isOver ? IS_OVER : reason);
+            if (typeof window === "string") return lose(window);
             // One of them may still be refused, and then the others that were not collected would be lost.
-            if (monitorRefs.size > MAX_IN_WINDOW) return skip("it has more than 100 monitors");
-            if (monitorRefs.size === 0) return skip("none of its monitors can be imported");
+            if (monitorRefs.size > MAX_IN_WINDOW) return lose("it has more than 100 monitors");
+            if (monitorRefs.size === 0) return skip(NO_MONITORS);
+            for (const note of notes) losses.add(note, name);
             if (tz !== zone && strategy !== "manual")
                 losses.add(
                     "The time zone of the server is not in the file, or is not a known one, so the times were read as UTC. Check these windows",
