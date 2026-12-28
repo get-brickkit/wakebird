@@ -10,6 +10,7 @@ import {
     labelOf,
     NEVER_RUNS,
     NO_MONITORS,
+    SWITCHED_OFF,
     type Plan,
     type PlanMonitor,
     type PlanPage,
@@ -235,13 +236,15 @@ export async function checkPlan(plan: Plan, realNet: Net): Promise<Plan> {
     const windows = plan.maintenance.flatMap((w) => {
         const window = { ...w, monitorRefs: inPlan(w.monitorRefs) };
         const input = windowInput(window, window.monitorRefs);
-        return keep(
-            "window",
-            w.title,
+        const problem =
             window.monitorRefs.length === 0
                 ? NO_MONITORS
                 : (schemaProblem(maintenanceResource.create, input) ??
-                      windowProblem(input as unknown as Window)),
+                  windowProblem(input as unknown as Window));
+        return keep(
+            "window",
+            w.title,
+            problem === null || w.active ? problem : SWITCHED_OFF,
             asPublic(window, window.monitorRefs),
         );
     });

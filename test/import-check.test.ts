@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { parseImport } from "../src/import";
+import { checkPlan } from "../src/import-check";
 import { parseCheckmate } from "../src/import-checkmate";
 import { parseGatusConfig } from "../src/import-gatus";
 import { parseKumaDb } from "../src/import-kuma";
@@ -444,6 +445,12 @@ endpoints:
             monitor_maintenance: [{ id: 1, maintenance_id: 1, monitor_id: 1 }],
         });
         expect(left(large)).toContain("window:Firewall change:it has more than 100 monitors");
+        const monitors = inGroup.map((m) => ({ ...m, type: "ping", url: "a.example.com" }));
+        const start = "2027-08-01T01:00:00Z";
+        const end = "2027-08-01T03:00:00Z";
+        const off = { name: "Off", active: false, start, end, monitors: monitors.map((m) => m.id) };
+        const checked = await checkPlan(parseCheckmate({ monitors, maintenance: [off] }), net);
+        expect(left(checked)).toEqual(["window:Off:it is switched off"]);
         const text = `endpoints: [{ name: a, url: "tcp://a.example.com:99999" }]`;
         const [reason] = left(await parseImport({ source: "gatus", text }, net));
         expect(reason).toBe("monitor:a:its port is not one that Wakebird can use");
