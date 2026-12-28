@@ -10,7 +10,7 @@ import { parseKumaDb } from "../src/import-kuma";
 import { previewOf, type Plan } from "../src/import-plan";
 import { maintenance, monitors, statusPages } from "../src/schema";
 import { describeDatabase } from "./db";
-import { dbOf, fakeNet, open } from "./helpers";
+import { dbOf, fakeNet, importsOf, open, type Account } from "./helpers";
 
 type Row = Record<string, unknown>;
 const net = fakeNet({}, (address) => !address.startsWith("10."));
@@ -449,28 +449,25 @@ endpoints:
     });
 });
 
+const kumaImports = (x: Awaited<ReturnType<typeof open>>, who: Account) => {
+    const { preview, apply, run } = importsOf(x, who);
+    const form = (tables: Record<string, Row[]>) => ({ source: "uptime-kuma", file: dbOf(tables) });
+    return {
+        preview: (tables: Record<string, Row[]>) => preview(form(tables)),
+        run: (tables: Record<string, Row[]>) => run(form(tables)),
+        apply,
+    };
+};
+
 describeDatabase("a second import", () => {
     it("gives a window to the second monitor of one target only, so that it stays off the page of the first", async () => {
         const x = await open({ maxConnections: 1 });
         const ann = await x.signUp();
-        const preview = async (tables: Record<string, Row[]>) => {
-            const form = new FormData();
-            form.append("source", "uptime-kuma");
-            form.append("file", new File([dbOf(tables) as BlobPart], "kuma.db"));
-            const response = await x.app.handle(
-                new Request("http://localhost/api/uptime/import-preview", {
-                    method: "POST",
-                    headers: { cookie: ann.cookie, origin: "http://localhost:5179" },
-                    body: form,
-                }),
-            );
-            return (await response.json()) as any;
-        };
+        const { run } = kumaImports(x, ann);
         const twins = [site(1), site(2, { url: "https://s1.example.com/" })];
-        const { token } = await preview({ monitor: [site(1)] });
-        await ann.call("/api/uptime/import-apply", { token });
+        await run({ monitor: [site(1)] });
         const p = page(1, "a", 1);
-        const again = await preview({
+        const { seen } = await run({
             monitor: twins,
             status_page: [p.status_page],
             group: [p.group],
@@ -478,8 +475,7 @@ describeDatabase("a second import", () => {
             maintenance: [{ ...WINDOW, id: 1 }],
             monitor_maintenance: [{ id: 1, maintenance_id: 1, monitor_id: 2 }],
         });
-        expect(again.skipped).toEqual([]);
-        await ann.call("/api/uptime/import-apply", { token: again.token });
+        expect(seen.skipped).toEqual([]);
         const second = (await x.rows(monitors)).find((m: any) => m.name === "Site 2");
         expect((await x.rows(maintenance))[0].monitorIds).toEqual([second.id]);
     });
@@ -487,21 +483,7 @@ describeDatabase("a second import", () => {
     it("says before it runs what is there, what is new and what is made again, and publishes no window", async () => {
         const x = await open({ maxConnections: 1 });
         const ann = await x.signUp();
-        const importFile = async (tables: Record<string, Row[]>) => {
-            const form = new FormData();
-            form.append("source", "uptime-kuma");
-            form.append("file", new File([dbOf(tables) as BlobPart], "kuma.db"));
-            const response = await x.app.handle(
-                new Request("http://localhost/api/uptime/import-preview", {
-                    method: "POST",
-                    headers: { cookie: ann.cookie, origin: "http://localhost:5179" },
-                    body: form,
-                }),
-            );
-            const preview = (await response.json()) as any;
-            const report = await ann.call("/api/uptime/import-apply", { token: preview.token });
-            return { preview, report };
-        };
+        const { run } = kumaImports(x, ann);
         const p = page(1, "a", 1);
         const push = { id: 5, name: "Job", type: "push", active: 1 };
         // Its channel cannot be imported. That is no news for a monitor that is kept.
@@ -516,11 +498,11 @@ describeDatabase("a second import", () => {
             group: [p.group],
             monitor_group: [p.monitor_group],
         };
-        const first = await importFile(tables);
+        const first = await run(tables);
         expect(first.report.errors).toEqual([]);
-        expect(first.preview.warnings.join()).not.toContain("already there");
+        expect(first.seen.warnings.join()).not.toContain("already there");
 
-        const { preview, report } = await importFile({
+        const { seen: preview, report } = await run({
             ...phone,
             monitor: [site(1), site(2), push],
             maintenance: [{ ...WINDOW, id: 1 }],
@@ -529,7 +511,7 @@ describeDatabase("a second import", () => {
         expect(preview.warnings[0]).toBe(
             "1 of these monitors is already there and is kept. New: Site 2, Job. Push monitors, status pages and maintenance windows are always created again, so delete the copies you do not need.",
         );
-        expect(first.preview.warnings.join()).toContain("alert nobody");
+        expect(first.seen.warnings.join()).toContain("alert nobody");
         expect(preview.warnings.join()).not.toContain("alert nobody");
         expect(preview.skipped.filter((s: any) => s.kind !== "channel")).toEqual([]);
         expect(preview.windows).toEqual([
@@ -549,20 +531,7 @@ describeDatabase("a second import", () => {
     const setUp = async () => {
         const x = await open({ maxConnections: 1 });
         const ann = await x.signUp();
-        const preview = async (tables: Record<string, Row[]>) => {
-            const form = new FormData();
-            form.append("source", "uptime-kuma");
-            form.append("file", new File([dbOf(tables) as BlobPart], "kuma.db"));
-            const response = await x.app.handle(
-                new Request("http://localhost/api/uptime/import-preview", {
-                    method: "POST",
-                    headers: { cookie: ann.cookie, origin: "http://localhost:5179" },
-                    body: form,
-                }),
-            );
-            return (await response.json()) as any;
-        };
-        const apply = (token: string) => ann.call("/api/uptime/import-apply", { token });
+        const { preview, apply } = kumaImports(x, ann);
         const add = (id: number, name: string) =>
             ann.call("/api/uptime/monitor", {
                 name,

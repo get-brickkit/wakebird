@@ -4,10 +4,10 @@ import { parseGatusConfig } from "../src/import-gatus";
 import { maintenance, monitors, statusPages } from "../src/schema";
 import { matchMonitors } from "../src/same-monitor";
 import { describeDatabase } from "./db";
-import { dbOf, open } from "./helpers";
+import { dbOf, importsOf, open, type ImportForm } from "./helpers";
 
 type Row = Record<string, unknown>;
-type File = { source: string; text?: string; bytes?: Uint8Array };
+type File = ImportForm;
 
 const HOST = "example.com";
 const PAGE = "https://example.com/";
@@ -17,7 +17,7 @@ const yaml = (endpoints: Row[], more: Row = {}) => ({
 });
 const kuma = (monitor: Row[], more: Record<string, Row[]> = {}) => ({
     source: "uptime-kuma",
-    bytes: dbOf({ monitor: monitor.map((m) => ({ active: 1, ...m })), ...more }),
+    file: dbOf({ monitor: monitor.map((m) => ({ active: 1, ...m })), ...more }),
 });
 const dns = (id: number, name: string, type: string): Row => ({
     id,
@@ -148,23 +148,8 @@ const kumaTeam = (group: string, port: number): Row[] => [
 const setUp = async () => {
     const x = await open({ maxConnections: 1 });
     const ann = await x.signUp();
-    const preview = async (file: File) => {
-        const form = new FormData();
-        form.append("source", file.source);
-        if (file.text !== undefined) form.append("text", file.text);
-        if (file.bytes) form.append("file", new File([file.bytes as BlobPart], "kuma.db"));
-        const response = await x.app.handle(
-            new Request("http://localhost/api/uptime/import-preview", {
-                method: "POST",
-                headers: { cookie: ann.cookie, origin: "http://localhost:5179" },
-                body: form,
-            }),
-        );
-        return (await response.json()) as any;
-    };
     const run = async (file: File) => {
-        const seen = await preview(file);
-        const report = await ann.call("/api/uptime/import-apply", { token: seen.token });
+        const { seen, report } = await importsOf(x, ann).run(file);
         expect(report.errors).toEqual([]);
         return { seen, report, said: seen.warnings.join("\n") as string };
     };
@@ -172,7 +157,7 @@ const setUp = async () => {
     const names = async () => (await rows()).map((m) => m.name).sort();
     const edit = async (name: string, data: Row) =>
         x.db.update(monitors).set(data).where(eq(monitors.name, name));
-    return { x, ann, preview, run, rows, names, edit };
+    return { x, run, rows, names, edit };
 };
 const NEW = "New, though a monitor that is already there looks like it";
 const KEPT = "Already there with other settings";
