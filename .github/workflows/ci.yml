@@ -65,6 +65,9 @@ jobs:
         run: bun run typecheck
       - if: ${{ !cancelled() }}
         run: bun run build
+      - name: The start profile fits the executable
+        if: ${{ !cancelled() }}
+        run: node_modules/.bin/brick build --outdir .tmp-build && bun scripts/ci/start-profile.ts .tmp-build
 
   test:
     needs: changes
@@ -113,12 +116,19 @@ jobs:
         with:
           bun-version-file: .bun-version
       - id: build
-        run: docker build -t wakebird:smoke .
+        run: |
+          docker build -t wakebird:smoke .
+          last=$(git ls-remote --tags --refs --sort=-version:refname origin 'v*' | sed -n '1s|.*/v||p')
+          echo "LAST_RELEASE=ghcr.io/get-brickkit/wakebird:$last" >> "$GITHUB_ENV"
       # The second image is the last release: people go back to it on a database that this version has used.
       - name: Use the image, then go back to the last release
-        run: |
-          last=$(git ls-remote --tags --refs --sort=-version:refname origin 'v*' | sed -n '1s|.*/v||p')
-          bun scripts/smoke.ts wakebird:smoke "ghcr.io/get-brickkit/wakebird:$last"
+        run: bun scripts/smoke.ts wakebird:smoke "$LAST_RELEASE"
+      - name: The executable did not grow by more than 1 MB since the last release
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bun scripts/ci/executable-size.ts wakebird:smoke "$LAST_RELEASE"
+        env:
+          # To accept a growth, write the size here that the failed check names. It counts until a release is larger.
+          ACCEPTED_BYTES: 0
       # The Alpine packages. The npm packages are inside the executable: the audit in supply-chain.yml covers them.
       # CONTRIBUTING.md says how to accept a hole.
       - name: Scan the image for known holes that have a fix
