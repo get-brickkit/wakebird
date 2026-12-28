@@ -8,8 +8,8 @@ wakebird.dev/changelog is made from this file, without the unreleased text.
 
 ## Unreleased
 
-**Wakebird learned to keep a secret, links now land where they point, and the dashboard has stopped posing for other
-people's frames.**
+**Wakebird learned to keep a secret and when to stop knocking, links now land where they point, and the dashboard has
+stopped posing for other people's frames.**
 
 ### 🕵️ See who has your keys, and take them back
 
@@ -83,6 +83,40 @@ A maintenance window from Uptime Kuma or Checkmate that was not public stayed be
 the work. Now it comes along with Show on status pages off, and the preview names it. A window that no page showed
 is private too, even if its monitors are on no page yet. If Uptime Kuma showed a window on some of the pages with its
 monitors but not on all, it is on none of them here, until you switch it on.
+
+### 🚪 Knock, knock. Knock, knock. Knock, knock.
+
+A webhook that opened your ticket and then answered with an error looked broken, so Wakebird sent the same alert again.
+And again. Up to 66 times in an hour, and you closed 66 tickets.
+
+Now an alert that the service was sent already comes back after 1 second, then 2, 4 and so on, up to 5 minutes apart:
+about 20 times in an hour. That goes for every answer that is an error, such as HTTP 403 or 500, and for a service that
+closes the connection without an answer. After "too many messages" (HTTP 429), Wakebird waits as before.
+
+- **When the service works again, an alert can come up to 5 minutes after that.** Before, it was one minute.
+- An alert that the service has not been sent yet still asks within a minute, and when it gets through, the others follow.
+- A service that cannot be reached at all is still asked every minute.
+- An alert is still given up after an hour of this, and the channel shows it.
+
+**One alert no longer gets lost in the crowd.** When a service failed for some alerts and took the others, an unlucky
+alert could use up its 8 tries within seconds and was given up. Now it keeps its hour too, whatever the others do. Only
+an alert that the service refuses for its content (HTTP 400, 413 or 422) is still given up after 8 tries, and so is one
+that a service takes without ever answering.
+
+### 🐌 Slow chat, short queue
+
+When 6 to 10 monitors went down at once and your chat took 2 seconds for each message, the last alerts queued politely,
+one at a time, for up to 14 seconds. Now they go together.
+
+### 📭 "Not every owner" meant nobody
+
+When no owner got the mails about two silent locations, the line above your monitors said "Not every owner got the
+mails". True, in the way that not every penguin can fly. Now it says that the mails were not delivered.
+
+### 🧮 About 4 minutes, give or take 4
+
+The docs said that a service that never answers gets its 8 tries in about 4 minutes. We measured: about 4 minutes for
+one alert, and about 8 when 100 monitors go down at once. "Up" can come that much later. The docs now say so.
 
 ### 🍽️ One word that weighed 2.9 MB
 

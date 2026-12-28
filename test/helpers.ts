@@ -144,12 +144,14 @@ export async function open(
         clientIp?: Brick.ClientIp;
         /** A database the test made, used as it is. */
         databaseUrl?: string;
+        /** How far the clock of the channels is ahead of the real one at the start. */
+        ahead?: number;
     } = {},
 ) {
     const databaseUrl = options.databaseUrl ?? (await prepareDatabase());
     const w = world();
     const notifier = fakeNotifier();
-    let ahead = 0;
+    let ahead = options.ahead ?? 0;
     const pace = makePace(() => Date.now() + ahead);
     const { dispatch, staticDir, clientIp: given, databaseUrl: _, ...layerOptions } = options;
     const app = Brick.App({
@@ -270,7 +272,8 @@ export async function open(
         await made.db
             .update(outbox)
             .set({ availableAt: new Date() })
-            .where(and(pending, lte(outbox.availableAt, at)));
+            // Postgres keeps microseconds, and a Date does not.
+            .where(and(pending, lte(outbox.availableAt, new Date(at.getTime() + 1))));
         await made.app.events!.drain();
     };
     const settle = async () => {

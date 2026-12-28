@@ -1,7 +1,12 @@
 import { Schema } from "effect";
 
+/** Set in the outbox when a try failed, and lost there when it is not named here. See `Failing` in src/waiting-alerts.ts. */
+const failing = {
+    failing: Schema.optional(Schema.Struct({ since: Schema.Number, times: Schema.Number })),
+};
 /** Set in the outbox when an alert waits for one channel of its monitor. See `AlertPayload` in src/waiting-alerts.ts. */
 const waiting = {
+    ...failing,
     channelId: Schema.optional(Schema.String),
     alone: Schema.optional(Schema.Boolean),
     notBefore: Schema.optional(Schema.Number),
@@ -41,6 +46,7 @@ export const uptimeEvents = {
         ),
     }),
     locationOffline: Schema.Struct({
+        ...failing,
         orgId: Schema.String,
         locationId: Schema.String,
         name: Schema.String,
@@ -50,6 +56,7 @@ export const uptimeEvents = {
         upgrade: Schema.Boolean,
     }),
     locationOnline: Schema.Struct({
+        ...failing,
         orgId: Schema.String,
         locationId: Schema.String,
         name: Schema.String,
@@ -58,6 +65,7 @@ export const uptimeEvents = {
     }),
     /** Nothing checks these monitors, because the check itself crashes. The location is the one whose channel is told. */
     checksBroken: Schema.Struct({
+        ...failing,
         orgId: Schema.String,
         locationId: Schema.String,
         name: Schema.String,

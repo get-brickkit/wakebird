@@ -21,7 +21,7 @@ import {
     type Part,
 } from "../../../last-failure";
 import type { Trouble } from "../../../pace";
-import { backoff, olderNoticeWaits, putBack } from "../../../waiting-alerts";
+import { backoff, olderNoticeWaits, putBack, tryOf, type Failing } from "../../../waiting-alerts";
 import { Db, Pace, Smtp } from "../context";
 import { ownersOf } from "../helpers";
 import { q } from "../shared";
@@ -29,7 +29,7 @@ import { channels } from "../resources/channel/channels.table";
 import { locations } from "../tables/locations.table";
 import { notificationLog } from "../tables/notification-log.table";
 import { uptime } from "../uptime.service";
-import { passOn, shownAs, targets, wentOf } from "./notify.listener";
+import { afterFailure, asSeen, passOn, shownAs, targets, wentOf } from "./notify.listener";
 
 const { events } = uptime;
 const REFUSED = ":refused";
@@ -54,6 +54,7 @@ export const notifyLocation = uptime.listener({
             upgrade?: boolean;
             monitors: string[];
             locations: string[];
+            failing?: Failing;
         };
         const row = { id: delivery.deliveryId, attempts: delivery.attempt };
         const back = delivery.name === events.locationOnline.name;
@@ -123,12 +124,16 @@ export const notifyLocation = uptime.listener({
         let trouble: Trouble | undefined;
         let ended = false;
         let dead = false;
-        let counts = true;
+        let after: ReturnType<typeof afterFailure> = { counts: true };
         const told = Effect.gen(function* () {
             if (channel) {
                 const notifier = yield* Notifier;
                 const deadline = (yield* Clock.currentTimeMillis) + APPRISE_LIMIT_MS;
-                const to = targets(delivery.deliveryId, channel, delivery.attempt);
+                const to = targets(
+                    delivery.deliveryId,
+                    channel,
+                    tryOf(delivery.attempt, p.failing),
+                );
                 const parts = yield* keepLastFailure(
                     db,
                     (failure) => setLastFailure(db, channel, failure),
@@ -160,18 +165,25 @@ export const notifyLocation = uptime.listener({
                                 }
                                 ended = true;
                                 const went = wentOf(results);
-                                const latest = pace.done(channel.id, went);
+                                const latest = pace.done(channel.id, asSeen(went, p.failing));
                                 trouble = latest;
-                                // As with alerts: a channel that fails uses up one try, and a refusal none.
-                                if (typeof went === "object") counts = false;
-                                if (went === "failed") counts = pace.uses(channel.id, row.id);
+                                const failed = results.filter((r) => typeof r !== "string");
+                                if (failed.length === 0) return;
+                                after = afterFailure(
+                                    pace,
+                                    channel.id,
+                                    { key: row.id, attempts: row.attempts, failing: p.failing },
+                                    failed,
+                                    went,
+                                    pace.now(),
+                                );
                                 dead =
-                                    (counts && delivery.attempt >= ALERT_ATTEMPTS) ||
+                                    after.dead === true ||
                                     (latest.giveUpBefore !== null && p.at <= latest.giveUpBefore);
                             }),
                         ),
                     ),
-                    () => shownAs(trouble, dead),
+                    () => shownAs(trouble, dead || after.show === true),
                 );
                 return parts.map((part) => part.result);
             }
@@ -249,9 +261,10 @@ export const notifyLocation = uptime.listener({
         if (again) {
             const at = Math.max(
                 (yield* Clock.currentTimeMillis) + backoff(delivery.attempt),
-                trouble!.until,
+                trouble!.again,
+                after.set?.notBefore ?? 0,
             );
-            yield* putBack(db, row, { at, counts, reason, dead });
+            yield* putBack(db, row, { at, counts: after.counts, set: after.set, reason, dead });
         }
         yield* passOn(db, pace, channel, trouble, reason);
         if (again) return yield* Effect.interrupt;

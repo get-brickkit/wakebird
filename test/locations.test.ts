@@ -1165,9 +1165,12 @@ const aged = (x: Opened, ms: number) =>
     );
 
 suite("a check that a location says it broke", () => {
-    const setup = async (fields: Record<string, unknown> = {}) => {
+    const setup = async (
+        fields: Record<string, unknown> = {},
+        options: Parameters<typeof start>[0] = {},
+    ) => {
         const box = mailbox();
-        const made = await start({ mailer: box.layer });
+        const made = await start({ mailer: box.layer, ...options });
         const { x, fra, bom } = made;
         const m = await made.add({ locationIds: [fra.id, bom.id], intervalSec: 86_400, ...fields });
         const crash = async (l: typeof fra) => {
@@ -1353,6 +1356,29 @@ suite("a check that a location says it broke", () => {
         expect(x.notifier.sent[0]!.notice.text).toMatch(
             /Nothing checks (site and shop|shop and site) now/,
         );
+    });
+
+    it("is told while one of its locations is being removed, whatever the order of the monitors", async () => {
+        const net = fakeNet({ "slow.test": ["93.184.216.34"] }, () => true);
+        const { x, a, fra, bom, crash, again, add } = await setup({}, { net });
+        await add({ name: "only", url: "https://slow.test/", locationIds: [fra.id] });
+        await x.db.update(monitors).set({ createdAt: 1 });
+        await x.checkDue();
+        for (let i = 0; i < 3; i++) {
+            if (i > 0) await again();
+            await crash(fra);
+            await crash(bom);
+        }
+        const { resolve } = net;
+        let swept: Promise<unknown> | undefined;
+        net.resolve = async (host) => {
+            swept ??= x.sweep();
+            await Bun.sleep(500);
+            return resolve(host);
+        };
+        await a.call("/api/uptime/remove-location", { id: fra.id });
+        expect(swept).toBeDefined();
+        await swept;
     });
 
     it("names no location that crashed before the last answer and is only silent since", async () => {

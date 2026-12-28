@@ -323,7 +323,8 @@ export function createMailer({
                     maybeSent: (cause as Partial<NotifyFailed>).maybeSent,
                     permanent: (cause as Partial<NotifyFailed>).permanent,
                     rejected: (cause as Partial<NotifyFailed>).rejected,
-                    told: (cause as Partial<NotifyFailed>).told,
+                    // A mail server that refuses a mail has not taken it.
+                    told: (cause as Partial<NotifyFailed>).told ?? "no",
                 }),
         });
     return {

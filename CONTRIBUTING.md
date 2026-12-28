@@ -50,6 +50,8 @@ The tests take no setting of the app from your shell or `.env`, so you can run t
 
 People upgrade a server and its locations one at a time, so `test/locations-release.test.ts` runs this checkout against the last release, each way round. It takes that release from git: the first run needs the network.
 
+CI runs each test file that a pull request adds or changes up to 10 times more, beside a busy loop for each core. That finds a test that only a calm machine passes. Do the same with `bun scripts/ci/repeat-tests.ts test/api.test.ts`. A test that counts steps or seconds is the usual reason: wait for the result instead.
+
 ### The executable
 
 The tests run the source, and a release is one trimmed executable. A feature that is missing only there passes every test, so CI also uses the image as people do. Do it yourself after a change to the build, to `patches/` or to a dependency:

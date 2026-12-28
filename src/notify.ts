@@ -27,9 +27,9 @@ export class NotifyFailed extends Data.TaggedError("NotifyFailed")<{
     readonly broken?: boolean;
     /**
      * Another try may repeat the alert. "maybe": it was sent, and no answer came in time. "some": an Apprise configuration
-     * told only some of its services.
+     * told only some of its services. "no": the request never left, so this try repeats nothing.
      */
-    readonly told?: "some" | "maybe";
+    readonly told?: "some" | "maybe" | "no";
 }> {
     // What Brick stores in the outbox and writes to the log.
     override get message() {
@@ -475,12 +475,14 @@ const post = (net: Net, request: Requester, out: Outgoing, onSent?: () => void) 
             )
                 return new NotifyFailed({
                     reason: cause.message,
-                    rejected: /^answered HTTP (400|413|422)$/.test(cause.message),
+                    rejected: /^answered HTTP (400|413|422)\b/.test(cause.message),
                     broken: cause.message.startsWith("answered HTTP 5"),
                     told:
                         out.several && cause.message.startsWith("answered HTTP 424")
                             ? "some"
-                            : undefined,
+                            : cause instanceof TargetRefused
+                              ? "no"
+                              : undefined,
                 });
             // The error's own words can hold the address or a header. Its code cannot.
             const code = (cause as { code?: unknown }).code;
@@ -489,6 +491,8 @@ const post = (net: Net, request: Requester, out: Outgoing, onSent?: () => void) 
                     typeof code === "string"
                         ? `the request failed (${code})`
                         : "the request failed",
+                // One that hangs up may only be starting: the alert keeps its hour, as after a 5xx.
+                told: sent ? undefined : "no",
             });
         },
     }).pipe(
@@ -497,7 +501,7 @@ const post = (net: Net, request: Requester, out: Outgoing, onSent?: () => void) 
             Effect.fail(
                 new NotifyFailed({
                     reason: `timed out after ${Math.round(limit / 1000)}s`,
-                    told: sent ? "maybe" : undefined,
+                    told: sent ? "maybe" : "no",
                 }),
             ),
         ),
@@ -517,7 +521,7 @@ export const within = (
         Effect.fail(
             new NotifyFailed({
                 reason: `no answer in the ${APPRISE_LIMIT_MS / 1000}s the channel has`,
-                told: sent ? "maybe" : undefined,
+                told: sent ? "maybe" : "no",
             }),
         ),
     );
@@ -547,6 +551,7 @@ const postAll = (net: Net, request: Requester, outs: Outgoing[], onSent?: () => 
                     Effect.catchTag("NotifyFailed", (e) =>
                         Effect.succeed({
                             limited: e.limited,
+                            rejected: e.rejected,
                             told: e.told,
                             reason: outs.length > 1 ? `URL ${i + 1}: ${e.reason}` : e.reason,
                         }),
@@ -562,6 +567,7 @@ const postAll = (net: Net, request: Requester, outs: Outgoing[], onSent?: () => 
                       new NotifyFailed({
                           reason: failed.map((e) => e.reason).join("; "),
                           limited: failed.every((e) => e.limited) ? failed[0]!.limited : undefined,
+                          rejected: failed.every((e) => e.rejected),
                           told: failed[0]!.told,
                       }),
                   )

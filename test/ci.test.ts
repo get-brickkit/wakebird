@@ -28,6 +28,45 @@ it("CI runs the Bun that compiles the image", async () => {
     expect(image?.[1]).toBe((await read(".bun-version")).trim());
 });
 
+describe.concurrent("the repeated tests", () => {
+    const repeat = async (source: string, env: object) => {
+        const dir = mkdtempSync(join(tmpdir(), "repeat-"));
+        try {
+            const file = join(dir, "a.test.ts");
+            await Bun.write(file, source.replaceAll("DIR", JSON.stringify(dir)));
+            return await run("repeat-tests.ts", [file], {
+                env: { REPEAT_BUSY: "1", DATABASE_URL: "", TEST_DATABASE_URL: "", ...env },
+            });
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    };
+
+    it("stop at the first round that fails", async () => {
+        const third = `import { appendFileSync, readFileSync } from "node:fs";
+            import { expect, it } from "bun:test";
+            it("counts", () => {
+                appendFileSync(DIR + "/runs", "x");
+                expect(readFileSync(DIR + "/runs", "utf8").length).toBeLessThan(3);
+            });`;
+        const { code, text } = await repeat(third, { REPEAT_ROUNDS: "5" });
+        expect(text).toContain("Failed in round 3 of 5");
+        expect(code).toBe(1);
+    });
+
+    it("pass when all rounds do, and when the time is over first", async () => {
+        const passes = `import { it } from "bun:test"; it("passes", () => {});`;
+        const all = await repeat(passes, { REPEAT_ROUNDS: "2" });
+        expect([all.code, all.text]).toEqual([0, expect.stringContaining("All 2 rounds passed")]);
+        const hangs = `import { it } from "bun:test"; it("hangs", () => Bun.sleep(30_000), 40_000);`;
+        const late = await repeat(hangs, { REPEAT_LIMIT_SEC: "2" });
+        expect([late.code, late.text]).toEqual([0, expect.stringContaining("0 of 10 rounds")]);
+        const failsFirst = `import { it } from "bun:test"; it("fails", () => { throw new Error("no"); }); ${hangs.split(";")[1]};`;
+        const cut = await repeat(failsFirst, { REPEAT_LIMIT_SEC: "12" });
+        expect([cut.code, cut.text]).toEqual([1, expect.stringContaining("Failed in round 1")]);
+    });
+});
+
 it("no job of a release runs before the gate has passed", async () => {
     const file = Bun.file(join(import.meta.dir, "../.github/workflows/release.yml"));
     const { jobs } = Bun.YAML.parse(await file.text()) as {

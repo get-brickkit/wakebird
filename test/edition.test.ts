@@ -546,7 +546,10 @@ describe("mailer", () => {
                     ),
                     Effect.flip,
                 ),
-            ).then((e) => e.message);
+            ).then((e) => {
+                expect(e.told).toBe("no");
+                return e.message;
+            });
         expect(await reason(["127.0.0.1", "::1"])).toBe(
             "the mail server could not be reached (ECONNREFUSED)",
         );
