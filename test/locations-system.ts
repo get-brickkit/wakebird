@@ -9,7 +9,7 @@ const ROOT = join(import.meta.dir, "..");
 const OFFLINE_SEC = 30;
 export const LIMIT = 180_000;
 /** A process gets the settings that are given to it, and none from a developer's .env. */
-const BUN = [process.execPath, "--no-env-file"];
+export const BUN = [process.execPath, "--no-env-file"];
 
 export type Child = { process: Bun.Subprocess; log: () => string };
 export const run = (
@@ -77,7 +77,7 @@ export const untilItAnswers = async ({ process: child, log }: Child, base: strin
  * Linux, 49152 on macOS), or another test may be given it in the meantime. Free on every address, as the server
  * listens on them all.
  */
-const freePort = () => {
+export const freePort = () => {
     for (;;) {
         const port = 20_000 + Math.floor(Math.random() * 10_000);
         try {

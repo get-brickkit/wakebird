@@ -9,6 +9,7 @@ import { agentsSignIn } from "./auth";
 import { bootstrapAdmin, issueSetupLink } from "./bootstrap";
 import { clientIp } from "./client-ip";
 import { mountEndpoints, staticDirFromEnv } from "./endpoints";
+import { endLeftClaims } from "./left-claims";
 import { migrate } from "./migrate";
 import { ignoredDatabase } from "./pg";
 import { runWorker } from "./worker";
@@ -29,6 +30,9 @@ if (migrations) {
     for (const warning of [tls.warning, ignoredDatabase(address)])
         if (warning) console.warn(warning);
     await migrate(address, migrations, tls.ssl);
+    await endLeftClaims(address, tls.ssl).catch((error) =>
+        console.warn("[uptime] Could not look for work that a killed server left:", error),
+    );
 }
 
 /** Docker kills a container 10 seconds after it asks it to stop. */
