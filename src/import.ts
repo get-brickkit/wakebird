@@ -297,7 +297,10 @@ export function createApplier({ db, baseURL }: { db: any; baseURL: string }) {
                 report.created.pages++;
                 if (p.slug !== undefined && page.slug !== p.slug)
                     report.warnings.push(
-                        `${p.title}: the address /status/${p.slug} is taken, so the page is at /status/${page.slug}.`,
+                        // A person can have changed the address of one that was there already.
+                        ownPages.has(p.id)
+                            ? `${p.title}: the page is at /status/${page.slug}, not at /status/${p.slug}.`
+                            : `${p.title}: the address /status/${p.slug} is taken, so the page is at /status/${page.slug}.`,
                     );
                 if (p.domain) await setDomain(p, page);
             }
@@ -460,7 +463,9 @@ export function createImporter({
                 } catch (cause) {
                     if (cause instanceof Stopped) {
                         plan.made = cause.made;
-                        await ask(store.put(place, JSON.stringify(plan), PLAN_TTL_MS));
+                        await ask(
+                            Effect.ignore(store.put(place, JSON.stringify(plan), PLAN_TTL_MS)),
+                        );
                     }
                     if (isRefusal(cause)) throw cause;
                     console.error("[import] stopped:", rootOf(cause));
