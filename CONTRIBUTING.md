@@ -50,6 +50,10 @@ bun run build && node_modules/.bin/brick build --outdir .tmp-build
 SMOKE_DATABASE_URL=postgresql://uptime:uptime@localhost:5433/wakebird_smoke bun scripts/smoke.ts .tmp-build/server
 ```
 
+## Changelog
+
+If people who run Wakebird can notice your change, add it under `## Unreleased` at the top of `CHANGELOG.md`, in the same pull request. Correct the text there that your change makes untrue.
+
 ## Add or update a package
 
 CI looks at each package version that a pull request adds. It fails when a version:

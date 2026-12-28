@@ -3,7 +3,8 @@
 ## Changelog
 
 `CHANGELOG.md` is written for the people who run Wakebird, and it is fun to read. Each section becomes the notes of its
-release. Read the last few entries before you write one, and match their voice:
+release. A pull request with a change that a reader can notice adds it under `## Unreleased` at the top, and corrects
+the text there that it makes untrue. Read the last few entries before you write, and match their voice:
 
 - **Open with one bold line that has a joke in it.** "Uptime Kit went on a diet, and learned to count to one."
 - **Give each change its own `###` heading with an emoji**, and tell it as a small story: what went wrong for the

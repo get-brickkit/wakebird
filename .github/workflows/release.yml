@@ -47,10 +47,15 @@ jobs:
             echo "::notice::v$version is already released. Add a new section to CHANGELOG.md to release again."
             exit 0
           fi
+          # Text above the version would be left out of its notes, and nobody would learn of it.
+          if [ -n "$(awk '/^## v?[0-9]/{exit} /^## /{above=1; next} above && NF' CHANGELOG.md)" ]; then
+            echo "::error::CHANGELOG.md has unreleased text above $version. Move it into the section of $version or delete it."
+            exit 1
+          fi
           {
             echo "version=$version"
             echo "notes<<CHANGELOG_NOTES"
-            awk '/^## /{n++; next} n==1' CHANGELOG.md
+            awk '/^## /{on=/^## v?[0-9]/; n+=on; next} on && n==1' CHANGELOG.md
             echo "CHANGELOG_NOTES"
           } >> "$GITHUB_OUTPUT"
 

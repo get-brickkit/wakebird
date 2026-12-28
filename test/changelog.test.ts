@@ -70,14 +70,66 @@ describe("CHANGELOG.md", () => {
         expect(releases).toEqual([{ version: "1.1.0", date: "2027-01-02", notes: "New." }]);
     });
 
-    it("is still read by the release workflow", async () => {
+    /** Runs the step of the release workflow that reads the file, against a GitHub with these releases. */
+    async function release(changelog: string, released: string[] = []) {
         const workflow = await Bun.file(join(ROOT, ".github/workflows/release.yml")).text();
-        const version = /version=\$\((sed .+ \| head -n 1)\)/.exec(workflow)![1]!;
-        const notes = /(awk '.+' CHANGELOG\.md)/.exec(workflow)![1]!;
-        const run = (script: string) =>
-            Bun.spawnSync(["bash", "-c", script], { cwd: ROOT }).stdout.toString().trim();
-        expect(run(version)).toBe(RELEASES[0]!.version);
-        expect(run(notes)).toBe(RELEASES[0]!.notes);
+        const { jobs } = Bun.YAML.parse(workflow) as {
+            jobs: { changelog: { steps: { id?: string; run?: string }[] } };
+        };
+        const script = jobs.changelog.steps.find((step) => step.id === "read")!.run!;
+        const dir = await mkdtemp(join(tmpdir(), "release-"));
+        try {
+            await Bun.write(join(dir, "CHANGELOG.md"), changelog);
+            const gh = `gh() { case " ${released.join(" ")} " in *" $3 "*) return 0;; esac; return 1; }`;
+            const out = join(dir, "output");
+            await Bun.write(out, "");
+            const done = Bun.spawnSync(["bash", "-eo", "pipefail", "-c", `${gh}\n${script}`], {
+                cwd: dir,
+                env: { PATH: process.env.PATH ?? "", GITHUB_OUTPUT: out },
+            });
+            const output = await Bun.file(out).text();
+            return {
+                code: done.exitCode,
+                said: done.stdout.toString(),
+                version: /^version=(.*)$/m.exec(output)?.[1],
+                notes: /notes<<CHANGELOG_NOTES\n([\s\S]*)\nCHANGELOG_NOTES/
+                    .exec(output)?.[1]
+                    ?.trim(),
+            };
+        } finally {
+            await rm(dir, { recursive: true, force: true });
+        }
+    }
+
+    const OLD = "## 1.0.0 (2027-01-01)\n\nOld.\n";
+    const NEW = `## 1.1.0 (2027-01-02)\n\n### A change\n\nNew.\n\n${OLD}`;
+
+    it("is still read by the release workflow", async () => {
+        const source = await Bun.file(join(ROOT, "CHANGELOG.md")).text();
+        const { version, notes } = RELEASES[0]!;
+        // With the text that waits for the next release taken out, as it is on the day of one.
+        const atRelease = source.replace(/^## Unreleased$[\s\S]*?(?=^## )/m, "");
+        expect(await release(atRelease)).toMatchObject({ code: 0, version, notes });
+    });
+
+    it.each(["", "## Unreleased\n\n"])("releases the newest version below %j", async (above) => {
+        expect(await release(`# Changelog\n\nIntro.\n\n${above}${NEW}`)).toMatchObject({
+            code: 0,
+            version: "1.1.0",
+            notes: "### A change\n\nNew.",
+        });
+    });
+
+    it("stops a release that has unreleased text above it", async () => {
+        const done = await release(`## Unreleased\n\n### Later\n\nNot yet.\n\n${NEW}`);
+        expect(done.code).toBe(1);
+        expect(done.said).toContain("::error::CHANGELOG.md has unreleased text above 1.1.0");
+        expect(done.notes).toBeUndefined();
+    });
+
+    it("lets unreleased text wait while the newest version is already out", async () => {
+        const done = await release(`## Unreleased\n\nNot yet.\n\n${NEW}`, ["v1.1.0"]);
+        expect(done).toMatchObject({ code: 0, version: undefined, notes: undefined });
     });
 
     it("cannot put raw HTML on the page", () => {
