@@ -29,7 +29,7 @@ import { channels } from "../resources/channel/channels.table";
 import { locations } from "../tables/locations.table";
 import { notificationLog } from "../tables/notification-log.table";
 import { uptime } from "../uptime.service";
-import { afterFailure, passOn, shownAs, targets, wentOf } from "./notify.listener";
+import { afterFailure, asSeen, passOn, shownAs, targets, wentOf } from "./notify.listener";
 
 const { events } = uptime;
 const REFUSED = ":refused";
@@ -165,7 +165,7 @@ export const notifyLocation = uptime.listener({
                                 }
                                 ended = true;
                                 const went = wentOf(results);
-                                const latest = pace.done(channel.id, went);
+                                const latest = pace.done(channel.id, asSeen(went, p.failing));
                                 trouble = latest;
                                 const failed = results.filter((r) => typeof r !== "string");
                                 if (failed.length === 0) return;

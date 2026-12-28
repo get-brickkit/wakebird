@@ -105,8 +105,9 @@ type Told<A> = Effect.fn.Return<A, unknown, any>;
 
 const isUp = (row: WaitingAlert) => row.name === events.monitorUp.name;
 
-/** It failed while others got through. */
-const isKnownToFail = (row: WaitingAlert) => (row.payload.failing?.times ?? 0) > 1;
+/** What a try says about the channel: nothing, when it failed and is known to fail while others get through. */
+export const asSeen = (went: Went, failing?: Failing): Went =>
+    (went === "failed" || went === "unsent") && (failing?.times ?? 0) > 1 ? "partly" : went;
 
 /** Late, after another incident took its place: it would speak of, and reopen, what is over. */
 const isOver = (row: WaitingAlert, monitor: Monitor) =>
@@ -378,9 +379,7 @@ const tellOne = (
         const judge = (results: readonly (Part & { channel: Channel })[]) => {
             const went = wentOf(results.map(({ result }) => result));
             const now = pace.now();
-            // One that is known to fail by itself says nothing about the channel.
-            const known = (went === "failed" || went === "unsent") && isKnownToFail(row);
-            trouble = turn.done(known ? "partly" : went);
+            trouble = turn.done(asSeen(went, row.payload.failing));
             const problems = results.flatMap(({ channel: { name }, result }) =>
                 typeof result === "string" ? [] : [`${name}: ${result.reason}`],
             );
