@@ -785,7 +785,6 @@ export function createChecks(deps: {
                     .returning({ id: monitors.id }),
             )) as unknown[];
             if (found.length === 0) return;
-            jump.settled();
             // An alert that is held back would put its monitor into the future again.
             yield* q(() =>
                 db
@@ -793,6 +792,7 @@ export function createChecks(deps: {
                     .set({ seenAt: now })
                     .where(gt(monitorAlerts.seenAt, limit)),
             );
+            jump.settled();
             console.warn(
                 `[uptime] The clock of this server was ahead. ${found.length === 1 ? "A monitor" : `${found.length} monitors`} had a last check in the future, and checks go on now.`,
             );

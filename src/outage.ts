@@ -59,11 +59,14 @@ export const refuseWhileGone = Brick.Plugin({
 
 /** The driver's error without its query. It names the address, and never the password. */
 const reasonOf = (cause: Cause.Cause<unknown>) => {
-    const error = Cause.squash(cause) as any;
-    const own = error?.reason?.cause ?? error;
-    return Cause.isTimeoutError(error)
-        ? "no answer in time"
-        : String(own?.message || own?.code || own);
+    // Drizzle and the driver each wrap the error of the one below.
+    let error = Cause.squash(cause) as any;
+    if (Cause.isTimeoutError(error)) return "no answer in time";
+    for (;;) {
+        const inner = error?.reason ?? error?.cause;
+        if (!inner) return String(error?.message || error?.code || error);
+        error = Cause.isCause(inner) ? Cause.squash(inner) : inner;
+    }
 };
 
 export interface Watched {

@@ -5,6 +5,7 @@ import { isLocated } from "../../../../web/shared/locations";
 import { monitors } from "../resources/monitor/monitors.table";
 import { Actor } from "../actor";
 import { Checks, Db } from "../context";
+import { DATABASE_GONE, DatabaseGone, isDatabaseGone } from "../../../outage";
 import { uptime } from "../uptime.service";
 import { MONITOR_KINDS, type MonitorKind } from "../../../../web/shared/monitor-types";
 
@@ -17,6 +18,11 @@ const NOT_ON_DEMAND: Record<MonitorKind["source"], string | null> = {
 
 const STOPPING = "The server is stopping, so there is no result. Try again soon.";
 
+const cutOff = () =>
+    isDatabaseGone()
+        ? new DatabaseGone({ message: DATABASE_GONE })
+        : new Brick.BadRequest({ message: STOPPING });
+
 export const check = uptime.action({
     name: "check",
     description: "Probe a monitor now and record the result",
@@ -27,6 +33,7 @@ export const check = uptime.action({
         latencyMs: Schema.Number,
         error: Schema.NullOr(Schema.String),
     }),
+    errors: [DatabaseGone],
     rateLimit: { per: "actor", max: 30, windowMs: 60_000 },
     execute: function* ({ input }) {
         const db = yield* Db;
@@ -48,7 +55,7 @@ export const check = uptime.action({
                 return yield* new Brick.BadRequest({
                     message: "Nothing can check it: every location of this monitor is offline",
                 });
-            if (verdict === "stopped") return yield* new Brick.BadRequest({ message: STOPPING });
+            if (verdict === "stopped") return yield* cutOff();
             if (verdict === "undecided")
                 return yield* new Brick.BadRequest({
                     message:
@@ -67,10 +74,7 @@ export const check = uptime.action({
             outcome = verdict;
         } else {
             outcome = yield* checking.checkMonitor(found).pipe(Effect.orDie);
-            if (outcome === null)
-                return yield* new Brick.BadRequest({
-                    message: STOPPING,
-                });
+            if (outcome === null) return yield* cutOff();
         }
         return {
             ok: outcome.ok,

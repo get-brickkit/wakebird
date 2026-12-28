@@ -197,9 +197,38 @@ describeDatabase("a server whose database goes away", () => {
             isUp = true;
             await until("it is back", 10_000, async () => (await overview()).status === 200);
             expect(server.log()).toContain("The database is back after");
+            expect(server.log()).not.toContain("Failed query");
         },
         LIMIT,
     );
+
+    it("answers 503 when the database goes during Check now", async () => {
+        const site = Bun.serve({ port: 0, fetch: () => new Promise<Response>(() => {}) });
+        try {
+            const { id } = await (
+                await ask(
+                    "/api/uptime/monitor",
+                    { cookie },
+                    {
+                        name: "slow",
+                        url: site.url.href,
+                        paused: true,
+                    },
+                )
+            ).json();
+            const checking = ask("/api/uptime/check", { cookie }, { id });
+            await Bun.sleep(700);
+            cut();
+            expect((await checking).status).toBe(503);
+        } finally {
+            isUp = true;
+            await site.stop(true);
+        }
+        await until("it is back", 10_000, async () => {
+            const answer = await ask("/api/uptime/overview", { cookie });
+            return answer.status === 200;
+        });
+    }, 40_000);
 
     it("reports no location offline that could not call meanwhile", async () => {
         const place = await (
