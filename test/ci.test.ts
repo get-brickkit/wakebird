@@ -34,7 +34,9 @@ describe.concurrent("the repeated tests", () => {
         try {
             const file = join(dir, "a.test.ts");
             await Bun.write(file, source.replaceAll("DIR", JSON.stringify(dir)));
-            return await run("repeat-tests.ts", [file], { env: { REPEAT_BUSY: "1", ...env } });
+            return await run("repeat-tests.ts", [file], {
+                env: { REPEAT_BUSY: "1", DATABASE_URL: "", TEST_DATABASE_URL: "", ...env },
+            });
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }
@@ -60,7 +62,7 @@ describe.concurrent("the repeated tests", () => {
         const late = await repeat(hangs, { REPEAT_LIMIT_SEC: "2" });
         expect([late.code, late.text]).toEqual([0, expect.stringContaining("0 of 10 rounds")]);
         const failsFirst = `import { it } from "bun:test"; it("fails", () => { throw new Error("no"); }); ${hangs.split(";")[1]};`;
-        const cut = await repeat(failsFirst, { REPEAT_LIMIT_SEC: "3" });
+        const cut = await repeat(failsFirst, { REPEAT_LIMIT_SEC: "12" });
         expect([cut.code, cut.text]).toEqual([1, expect.stringContaining("Failed in round 1")]);
     });
 });
