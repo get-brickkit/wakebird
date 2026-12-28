@@ -483,12 +483,13 @@ describe("an alert that failed before a restart", () => {
         const failed = [new NotifyFailed({ reason: "boom", told: "no" })];
         const before = { key: "a", attempts: 2, failing: { since: NOW - 60_000, times: 1 } };
         const { set } = afterFailure(pace, "c", before, failed, "unsent", NOW);
-        expect(set).toEqual({ failing: before.failing });
+        expect(set).toEqual({ failing: { since: NOW, times: 1 } });
         people();
         pace.done("c", "sent");
         const later = afterFailure(pace, "c", before, failed, "unsent", NOW);
         expect(later.set).toEqual({
-            failing: { since: NOW - 60_000, times: 2 },
+            alone: true,
+            failing: { since: NOW, times: 2 },
             notBefore: NOW + 2 * SECOND,
         });
     });
@@ -716,7 +717,14 @@ describeDatabase("alerts in a storm", () => {
         count: number,
         answer: (minute: number, call: number, id: string) => number | "hangs up" | "refuses",
         /** A new alert about "m2" as soon as the last one got through, until every other one is done. */
-        { steady = false } = {},
+        {
+            steady = false,
+            restart,
+        }: {
+            steady?: boolean;
+            /** The server stops at this minute, and starts again so many minutes later. */
+            restart?: { at: number; off: number };
+        } = {},
     ) => {
         let now = 0;
         let calls = 0;
@@ -770,15 +778,27 @@ describeDatabase("alerts in a storm", () => {
             availableAt: new Date(from),
             status: "pending",
         });
-        const rows = async () => (await s.x.rows(outbox)) as (typeof outbox.$inferSelect)[];
+        let x = s.x;
+        const rows = async () => (await x.rows(outbox)) as (typeof outbox.$inferSelect)[];
         for (let i = 0; i < 2000; i++) {
+            if (restart && now >= restart.at * 60_000) {
+                await x.app.stop();
+                now += restart.off * 60_000;
+                x = await open({
+                    notifier,
+                    dispatch: { timer: false },
+                    databaseUrl: TEST_DATABASE_URL!,
+                    ahead: from + now - Date.now(),
+                });
+                restart = undefined;
+            }
             const all = await rows();
             const waits = all.filter((row) => row.status === "pending");
             const second = waits.filter((row) => (row.payload as any).monitorId === "m2").length;
             if (waits.length === (steady ? second : 0)) break;
             if (steady && second === 0 && i % 2) await s.alert([about[1]!]);
             now = Math.max(now, Math.min(...waits.map((row) => row.availableAt.getTime())) - from);
-            await s.next();
+            await x.next();
         }
         const dead = (await rows()).filter((row) => row.status === "dead").map((row) => row.id);
         return { got: got.size, dead, calls, minutes: now / 60_000, told, asked };
@@ -793,6 +813,18 @@ describeDatabase("alerts in a storm", () => {
             minute >= 30 ? 200 : (minute * 60) % 40 < 10 ? "refuses" : "hangs up",
         );
         expect(loop).toMatchObject({ got: 2, dead: [] });
+    });
+
+    it("counts the hour from the start of the server when it was off meanwhile", async () => {
+        // A power cut: alerts fail, the machine is off for 75 minutes, and is back two minutes before the network.
+        const cut = await through(3, (minute) => (minute < 82 ? "refuses" : 200), {
+            restart: { at: 5, off: 75 },
+        });
+        expect(cut).toMatchObject({ got: 4, dead: [] });
+        const down = await through(3, (minute) => (minute < 80 ? "hangs up" : 200), {
+            restart: { at: 30, off: 0 },
+        });
+        expect(down).toMatchObject({ got: 4, dead: [] });
     });
 
     it("gives up an alert after an hour when the service always hangs up, and not before", async () => {
@@ -1233,6 +1265,32 @@ describeDatabase("alerts in a storm", () => {
         for (let i = 0; i < 60 && (await s.logged("chat")).length < 69; i++) await s.next();
         expect((await s.logged("chat")).length).toBe(69);
         expect(sent.slice(before).some((n) => n.many)).toBe(true);
+    });
+
+    it("does not let healthy alerts wait for many that a chat never takes", async () => {
+        const s = await storm({ chat: "slack" }, { dispatch: { timer: false } });
+        const all = await s.add(100);
+        // Every fifth one, also among those that a message names.
+        const bad = new Set(all.filter((_, i) => i % 5 === 4).map(({ name }) => name));
+        const broken = Effect.fail(new NotifyFailed({ reason: "answered HTTP 500", broken: true }));
+        s.services.chat!.answer = ({ text }) =>
+            (text.match(/site-\d+/g) ?? []).some((name) => bad.has(name)) ? broken : Effect.void;
+        const from = Date.now();
+        await s.alert(all);
+        const healthy = all.filter(({ name }) => !bad.has(name)).map(({ id }) => `Down ${id}`);
+        const left = async () => {
+            const told = new Set(await s.logged("chat"));
+            return healthy.filter((id) => !told.has(id)).length;
+        };
+        let minutes = 0;
+        for (let i = 0; i < 600 && (await left()) > 0; i++) {
+            const waits = (await s.alerts()).filter((r: any) => r.status === "pending");
+            const next = Math.min(...waits.map((r: any) => r.availableAt.getTime()));
+            minutes = Math.max(minutes, (next - from) / 60_000);
+            await s.next();
+        }
+        expect(await left()).toBe(0);
+        expect(minutes).toBeLessThan(5);
     });
 
     it("tells of an alert that misses the message about the others in the next one", async () => {

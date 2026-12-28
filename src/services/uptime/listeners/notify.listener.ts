@@ -105,6 +105,9 @@ type Told<A> = Effect.fn.Return<A, unknown, any>;
 
 const isUp = (row: WaitingAlert) => row.name === events.monitorUp.name;
 
+/** It failed while others got through. */
+const isKnownToFail = (row: WaitingAlert) => (row.payload.failing?.times ?? 0) > 1;
+
 /** Late, after another incident took its place: it would speak of, and reopen, what is over. */
 const isOver = (row: WaitingAlert, monitor: Monitor) =>
     MONITOR_KINDS[monitor.type].source === "page" &&
@@ -205,6 +208,8 @@ export const afterFailure = (
     failed: readonly NotifyFailed[],
     went: Went,
     now: number,
+    /** In a message about many. Another one in it may be the reason, so this one does not get a time of its own. */
+    among = false,
 ): Pick<Later, "counts" | "dead" | "set"> & { show?: boolean } => {
     if (typeof went === "object" || went === "rejected") return { counts: false };
     // The channel goes on without this one.
@@ -215,9 +220,10 @@ export const afterFailure = (
         const set = goesOn ? { set: { notBefore: now + backoff(attempts) } } : {};
         return { counts: anew, dead, ...set };
     }
-    const since = Math.min(now, failing?.since ?? now);
+    // Not from before the server started: while it was off, nothing was tried.
+    const since = Math.min(now, Math.max(pace.started, failing?.since ?? now));
     // After a restart every try is the first one, whether others got through or not.
-    const alone = goesOn || (anew && pace.works(channelId));
+    const alone = !among && (goesOn || (anew && pace.works(channelId)));
     const times = failing && (alone || failing.times > 1) ? failing.times + 1 : 1;
     const wait = Math.min(MOST_WAIT_MS, backoff(times));
     return {
@@ -227,6 +233,8 @@ export const afterFailure = (
         set: {
             failing: { since, times },
             ...(goesOn || times > 1 ? { notBefore: now + wait } : {}),
+            // In a message about many it would only take the others along.
+            ...(times > 1 ? { alone: true } : {}),
         },
     };
 };
@@ -282,6 +290,7 @@ const waitForChannel = (
     { far }: Trouble,
     reason: string,
     now: number,
+    among = false,
 ) => {
     const key = alertKey(row.id, channel.id);
     const { attempts, payload } = row;
@@ -292,6 +301,7 @@ const waitForChannel = (
         failed,
         went,
         now,
+        among,
     );
     return { ...after, at: Math.max(far, after.set?.notBefore ?? 0), reason };
 };
@@ -368,7 +378,9 @@ const tellOne = (
         const judge = (results: readonly (Part & { channel: Channel })[]) => {
             const went = wentOf(results.map(({ result }) => result));
             const now = pace.now();
-            trouble = turn.done(went);
+            // One that is known to fail by itself says nothing about the channel.
+            const known = (went === "failed" || went === "unsent") && isKnownToFail(row);
+            trouble = turn.done(known ? "partly" : went);
             const problems = results.flatMap(({ channel: { name }, result }) =>
                 typeof result === "string" ? [] : [`${name}: ${result.reason}`],
             );
@@ -501,7 +513,17 @@ const tellMany = (
         );
         const laters = new Map(
             current.map((row) => {
-                const later = waitForChannel(pace, channel, row, [e], went, trouble, reason, then);
+                const later = waitForChannel(
+                    pace,
+                    channel,
+                    row,
+                    [e],
+                    went,
+                    trouble,
+                    reason,
+                    then,
+                    current.length > 1,
+                );
                 return [
                     row.id,
                     suspects.has(row.payload.monitorId)

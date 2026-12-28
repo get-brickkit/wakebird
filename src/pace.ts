@@ -93,6 +93,7 @@ export type Pace = ReturnType<typeof makePace>;
  */
 export const makePace = (clock: () => number = Date.now) => {
     const states = new Map<string, State>();
+    const started = clock();
     const of = (id: string) => {
         let state = states.get(id);
         if (!state) {
@@ -146,6 +147,7 @@ export const makePace = (clock: () => number = Date.now) => {
     };
     return {
         now: clock,
+        started,
         /** A channel with other settings is another channel: what failed says nothing about it. */
         settings: (id: string, settings: string) => {
             const s = of(id);

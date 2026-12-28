@@ -214,7 +214,7 @@ export const wakeOne = (db: any, channelId: string, at: number, again = at) =>
         const [row] = await db.execute(sql`
             with pick as (
                 select id, greatest(not_before, case when attempts > 0 and not in_its_own_time then ${again}::numeric else ${at}::numeric end) as comes from (${oldest(channelId)}) first
-                order by comes, attempts, random() limit 1
+                order by comes, in_its_own_time, attempts, random() limit 1
             ), woken as (
                 update ${outbox} set available_at = to_timestamp(pick.comes / 1000) from pick
                 where ${outbox.id} = pick.id and ${outbox.status} = 'pending'
