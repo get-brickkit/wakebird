@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
 import postgres from "postgres";
-import { checks, monitors, outbox } from "../src/schema";
+import { checks, monitorAlerts, monitors, outbox } from "../src/schema";
 import { isStranded } from "../src/schedule-clock";
 import { describeDatabase, prepareDatabase } from "./db";
 import { open } from "./helpers";
@@ -74,6 +74,38 @@ describeDatabase("monitors after a clock that was ahead", () => {
         expect([await count(), (await row()).state]).toEqual([0, "pending"]);
         // Its silence counts from now.
         expect(await x.checkDue(Date.now() + 75_000)).toBe(1);
+    });
+
+    it("do not hold back an alert of Alertmanager until then", async () => {
+        const { x, id, a, row, set } = await start({ type: "alertmanager", url: "", retries: 0 });
+        const ahead = Date.now() + 2 * DAY;
+        await x.db.insert(monitorAlerts).values({
+            id: "alert",
+            orgId: a.orgId,
+            monitorId: id,
+            name: "DiskFull",
+            summary: "",
+            labels: {},
+            matches: true,
+            matchedBy: "",
+            startsAt: Date.now() - 1000,
+            endsAt: Date.now() - 500,
+            seenAt: ahead,
+        });
+        await set({ lastCheckedAt: ahead, alertLastCallAt: Date.now() });
+        await x.checkDue();
+        expect((await row()).lastCheckedAt).toBeLessThan(Date.now() + 60_000);
+        const [alert] = await x.db.select().from(monitorAlerts);
+        expect(alert.seenAt).toBeLessThan(Date.now() + 60_000);
+    });
+
+    it("end an outage that began in the future without a negative time", async () => {
+        const { x, set } = await start();
+        const ahead = Date.now() + 2 * DAY;
+        await set({ state: "down", failures: 3, failingSince: ahead, lastCheckedAt: ahead });
+        await x.checkDue();
+        const [up] = (await x.rows(outbox)) as { name: string; payload: any }[];
+        expect([up!.name, up!.payload.durationMs]).toEqual(["uptime.monitorUp", 0]);
     });
 
     it("take a push again", async () => {

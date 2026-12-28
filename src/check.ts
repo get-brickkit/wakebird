@@ -553,7 +553,7 @@ export function createChecks(deps: {
             if (switched) {
                 yield* tx
                     .update(incidents)
-                    .set({ resolvedAt: now, durationMs: now - m.failingSince! })
+                    .set({ resolvedAt: now, durationMs: Math.max(0, now - m.failingSince!) })
                     .where(eq(incidents.id, `${m.id}-${m.failingSince}`)) as Effect.Effect<
                     unknown,
                     Error
@@ -613,7 +613,8 @@ export function createChecks(deps: {
                     incidentId: `${m.id}-${since}`,
                     since,
                     at: now,
-                    durationMs: now - since,
+                    // It can have begun by a clock that was ahead.
+                    durationMs: Math.max(0, now - since),
                 });
             }
 
@@ -731,13 +732,14 @@ export function createChecks(deps: {
 
     /**
      * After a clock that was ahead and was set back, a monitor has times that are still to come, and would wait for them.
-     * Without them it is due. A push monitor is not: its job gets a whole interval to call.
+     * So it is made due. A push monitor is not: its job gets a whole interval to call.
      */
     const forgetFuture = (now: number) =>
         Effect.gen(function* () {
             const limit = now + AHEAD_MS;
             const { lastCheckedAt, lastAlertAt, undecidedAt, roundAt, roundDeadline } = monitors;
-            const isPush = sql`${monitors.type} = 'push'`;
+            // One interval ago, so it is due, and what the last check of a status page said still counts.
+            const due = sql`case when ${monitors.type} = 'push' then ${now}::bigint else ${now}::bigint - ${monitors.intervalSec}::bigint * 1000 end`;
             const without = (column: any, instead: any = sql`null`) =>
                 sql`case when ${column} > ${limit}::bigint then ${instead} else ${column} end`;
             // Between rounds the deadline is the time of the last one. During a round it may well be ahead.
@@ -746,10 +748,7 @@ export function createChecks(deps: {
                 db
                     .update(monitors)
                     .set({
-                        lastCheckedAt: without(
-                            lastCheckedAt,
-                            sql`case when ${isPush} then ${now}::bigint end`,
-                        ),
+                        lastCheckedAt: without(lastCheckedAt, due),
                         lastAlertAt: without(lastAlertAt, sql`${now}::bigint`),
                         undecidedAt: without(undecidedAt),
                         roundAt: without(roundAt),
@@ -768,10 +767,17 @@ export function createChecks(deps: {
                     )
                     .returning({ id: monitors.id }),
             )) as unknown[];
-            if (found.length > 0)
-                console.warn(
-                    `[uptime] The clock of this server was ahead. ${found.length === 1 ? "A monitor" : `${found.length} monitors`} had a last check in the future, and checks go on now.`,
-                );
+            if (found.length === 0) return;
+            // An alert that is held back would put its monitor into the future again.
+            yield* q(() =>
+                db
+                    .update(monitorAlerts)
+                    .set({ seenAt: now })
+                    .where(gt(monitorAlerts.seenAt, limit)),
+            );
+            console.warn(
+                `[uptime] The clock of this server was ahead. ${found.length === 1 ? "A monitor" : `${found.length} monitors`} had a last check in the future, and checks go on now.`,
+            );
         });
 
     const checkDue = (now = Date.now()) =>
