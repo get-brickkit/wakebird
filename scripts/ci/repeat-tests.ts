@@ -48,11 +48,11 @@ while (done < rounds && !failed) {
     const code = await round.exited;
     clearTimeout(timer);
     const output = (await said).join("");
-    // A round that was cut off calls its files failed.
-    if (late) break;
+    // A round that was cut off calls the files that it stopped failed, so only a test that failed before counts.
+    failed = late ? /^\(fail\) /m.test(output) : code !== 0;
+    if (late && !failed) break;
     console.log(output);
-    if (code === 0) done++;
-    else failed = true;
+    if (!failed) done++;
 }
 for (const loop of loops) loop.kill();
 

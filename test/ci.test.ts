@@ -59,6 +59,9 @@ describe.concurrent("the repeated tests", () => {
         const hangs = `import { it } from "bun:test"; it("hangs", () => Bun.sleep(30_000), 40_000);`;
         const late = await repeat(hangs, { REPEAT_LIMIT_SEC: "2" });
         expect([late.code, late.text]).toEqual([0, expect.stringContaining("0 of 10 rounds")]);
+        const failsFirst = `import { it } from "bun:test"; it("fails", () => { throw new Error("no"); }); ${hangs.split(";")[1]};`;
+        const cut = await repeat(failsFirst, { REPEAT_LIMIT_SEC: "3" });
+        expect([cut.code, cut.text]).toEqual([1, expect.stringContaining("Failed in round 1")]);
     });
 });
 
