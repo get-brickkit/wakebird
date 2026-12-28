@@ -401,11 +401,33 @@ describeDatabase("the header", () => {
                         Html.inertHtml as never,
                     ).body,
                 );
+            const linksInPlace = (shown: PublicPage) => {
+                const found: string[] = [];
+                const walk = (node: any) => {
+                    const at = { ...node?.data?.props, ...node?.data?.attrs };
+                    const leaves = at.href && !/^#|\/rss$/.test(at.href);
+                    if (leaves && at.target !== "_blank") found.push(at.href);
+                    for (const child of node?.children ?? []) walk(child);
+                };
+                walk(
+                    view(
+                        {
+                            ...emptyModel(AppRoute.Status({ slug: "acme" }), 1e12),
+                            publicState: "ready",
+                            publicPage: { ...shown, look: { ...DEFAULT_LOOK, design } },
+                        },
+                        Html.inertHtml as never,
+                    ).body,
+                );
+                return found;
+            };
             const loads = [...drawn(page), ...drawn({ ...page, locked: true })];
             expect(loads.filter((l) => l.address === LOGO)).toHaveLength(2);
             expect(loads.filter((l) => l.address === "inline")).toHaveLength(2);
             expect(loads.filter((l) => l.address === "/a.png")).toHaveLength(2);
             expect(refused(policy, loads)).toEqual([]);
+            // The page may be embedded, and the app refuses to be shown in that frame.
+            expect(linksInPlace(page)).toEqual([]);
             // The editor's preview draws the same page, and one whose logo is not saved.
             const unsaved = drawn({ ...page, logoUrl: "https://unsaved.test/a.png" });
             expect(refused(appPolicy(nonce, "preview"), [...loads, ...unsaved])).toEqual([]);
