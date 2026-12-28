@@ -24,7 +24,7 @@ import { timingOf } from "../web/shared/timing";
 import { isNoVote, type MonitorRow, type Outcome, type Target } from "./check";
 import type { uptimeEvents } from "./events";
 import type { LastFailure } from "./last-failure";
-import { DAY_MS, isDue, retryWait, shorten, storable } from "./logic";
+import { DAY_MS, isDue, isHeld, retryWait, shorten, storable } from "./logic";
 import { PROTOCOL, Result, SyncRequest, type Job, type SyncResponse } from "./protocol";
 import { organization } from "./auth-schema";
 import { channels, checks, locationChecks, locations, monitors } from "./schema";
@@ -155,7 +155,7 @@ const ASK_AGAIN_SEC = 300;
  * interval or `ASK_AGAIN_SEC`, whichever is shorter.
  */
 export const roundDue = (m: MonitorRow, now: number): boolean => {
-    if (m.roundAt !== null) return false;
+    if (m.roundAt !== null || isHeld(m, now)) return false;
     if (m.undecidedAt !== null)
         return (
             !m.paused &&

@@ -11,6 +11,7 @@ import {
     errorMessage,
     inMaintenance,
     isDue,
+    isHeld,
     jsonQueryError,
     nextState,
     pushOverdue,
@@ -349,7 +350,10 @@ const sameFollowed = (a: MonitorRow, b: MonitorRow): boolean =>
  * again, one failed request would use up the retries.
  */
 const alreadyCounted = (m: MonitorRow, { askedAt }: Outcome): boolean =>
-    askedAt !== undefined && m.lastCheckedAt !== null && askedAt <= m.lastCheckedAt;
+    askedAt !== undefined &&
+    m.lastCheckedAt !== null &&
+    askedAt <= m.lastCheckedAt &&
+    !isHeld(m, askedAt);
 
 export function createChecks(deps: {
     db: any;
@@ -491,7 +495,10 @@ export function createChecks(deps: {
                 .from(monitors)
                 .where(eq(monitors.id, seen.id))
                 .for("update") as Effect.Effect<MonitorRow[], Error>;
-            if (!m || (m.lastCheckedAt !== null && now < m.lastCheckedAt)) return;
+            if (!m) return;
+            // A sweep's `now` is from when it began, so the clock is asked as well.
+            const held = isHeld(m, Math.max(now, Date.now()));
+            if (!held && m.lastCheckedAt !== null && now < m.lastCheckedAt) return;
             if (alreadyCounted(m, outcome)) return;
             if (outcome.askedAt !== undefined && !sameFollowed(m, seen)) return;
             if (outcome.askedAt !== undefined)
@@ -593,7 +600,7 @@ export function createChecks(deps: {
                     failures: next.failures,
                     failingSince,
                     lastAlertAt: alerted,
-                    lastCheckedAt: now,
+                    lastCheckedAt: held ? m.lastCheckedAt : now,
                 })
                 .where(eq(monitors.id, m.id)) as Effect.Effect<unknown, Error>;
         });
