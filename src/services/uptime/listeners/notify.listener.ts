@@ -163,6 +163,9 @@ const stillTold = (db: any, channel: Channel, rows: readonly WaitingAlert[]) =>
         });
     });
 
+const toldAs = ({ told }: NotifyFailed) =>
+    told === "maybe" ? "slow" : told === "closed" ? "closed" : "failed";
+
 /** How the channel does, by what its Apprise URLs or its only address answered. */
 export const wentOf = (results: readonly Part["result"][]): Went => {
     const failed = results.filter((result) => typeof result !== "string");
@@ -173,7 +176,8 @@ export const wentOf = (results: readonly Part["result"][]): Went => {
     }
     if (failed.length === 0 || results.includes("sent")) return "sent";
     if (failed.length < results.length || failed.every((e) => e.told === "some")) return "partly";
-    return failed.some((e) => e.told === "maybe") ? "slow" : "failed";
+    const told = failed.map(toldAs);
+    return (["slow", "closed"] as const).find((went) => told.includes(went)) ?? "failed";
 };
 
 /** What `lastFailure` adds to the reason. Null: it is not shown yet. */
@@ -230,10 +234,10 @@ const waitForChannel = (
     reason: string,
     now: number,
 ): Later => {
-    const slow = went === "slow";
+    const slow = went === "slow" || went === "closed";
     const counts =
         slow || (went === "failed" && pace.uses(channel.id, alertKey(row.id, channel.id)));
-    const again = now + backoff(row.attempts);
+    const again = now + backoff(row.attempts, went);
     return {
         at: slow ? Math.max(far, again) : far,
         counts,
@@ -436,13 +440,7 @@ const tellMany = (
             return "done";
         }
         const splits = named.length > 0 && (e.rejected || (e.broken && pace.brokeMany(channel.id)));
-        const went = e.limited
-            ? { limited: e.limited.waitMs }
-            : splits
-              ? "rejected"
-              : e.told === "maybe"
-                ? "slow"
-                : "failed";
+        const went = e.limited ? { limited: e.limited.waitMs } : splits ? "rejected" : toldAs(e);
         const trouble = turn.done(went);
         const then = pace.now();
         const { reason } = e;
@@ -496,8 +494,8 @@ export const passOn = (
         for (;;) {
             const next = pace.next(channel.id, readerOf(channel.kind));
             if (!next) return;
-            if (next.wait > LONG_WAIT_MS) yield* holdBack(db, channel.id, next.at);
-            const woken = yield* wakeOne(db, channel.id, next.at);
+            if (next.wait > LONG_WAIT_MS) yield* holdBack(db, channel.id, next.again);
+            const woken = yield* wakeOne(db, channel.id, next.at, next.again);
             // An alert that went back meanwhile was too late to be seen, and left it to this one.
             if (woken === "nobody" && !pace.nobody(channel.id, next.parked)) continue;
             // Somebody took it just now, and will pass on.
@@ -579,7 +577,7 @@ export const notify = uptime.listener({
                     pace.waits(channel.id);
                 };
 
-                /** For programs: more alerts that wait go with this one, each by itself. */
+                /** More alerts that wait go with this one, each by itself. */
                 const takeAlong = Effect.gen(function* (): Told<void> {
                     const turns = Array.from({ length: pace.more(channel.id, reader) }, newTurn);
                     if (turns.length === 0) return;
@@ -660,14 +658,15 @@ export const notify = uptime.listener({
                         // Only one that was woken looks for others: the first alerts go out as they come.
                         if (!waited || p.alone) return yield* one;
                         if (reader === "people" && pace.single(channel.id)) return yield* one;
-                        if (reader === "programs") {
+                        const withOthers = Effect.gen(function* (): Told<Outcome> {
                             const [exit] = yield* Effect.all([Effect.exit(one), takeAlong], {
                                 concurrency: "unbounded",
                             });
                             // The one that was woken meanwhile may have been among them.
                             pace.left(channel.id);
                             return yield* exit;
-                        }
+                        });
+                        if (reader === "programs") return yield* withOthers;
                         const claimedAt = new Date(now);
                         const options = { speaker: self.id, least: MANY };
                         const others = yield* takeWaiting(
@@ -679,7 +678,7 @@ export const notify = uptime.listener({
                         );
                         return yield* others.length > 0
                             ? tellMany(db, pace, channel, self, others, claimedAt, turn)
-                            : one;
+                            : withOthers;
                     }).pipe(Effect.onError(() => Effect.sync(turn.cutOff)));
 
                 pace.settings(channel.id, JSON.stringify(channel.config));

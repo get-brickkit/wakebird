@@ -1,5 +1,6 @@
 import { and, eq, inArray, lt, ne, sql, type SQL } from "drizzle-orm";
 import { Effect } from "effect";
+import { MOST_WAIT_MS, type Went } from "./pace";
 import { q } from "./services/uptime/shared";
 import { notificationLog } from "./services/uptime/tables/notification-log.table";
 import { outbox } from "./services/uptime/tables/outbox.table";
@@ -196,14 +197,14 @@ const oldest = (channelId: string) => sql`
 
 /**
  * Wakes one of the alerts that wait for a channel, and says when it comes: at `at`, or later if none may come then. An
- * alert that was tried comes after the others, and else chance decides, so that one which the service never takes cannot
- * hold up the rest.
+ * alert that was tried comes after the others and not before `again`, and else chance decides, so that one which the
+ * service never takes cannot hold up the rest.
  */
-export const wakeOne = (db: any, channelId: string, at: number) =>
+export const wakeOne = (db: any, channelId: string, at: number, again = at) =>
     q(async (): Promise<number | "taken" | "nobody"> => {
         const [row] = await db.execute(sql`
             with pick as (
-                select id, greatest(not_before, ${at}::numeric) as comes from (${oldest(channelId)}) first
+                select id, greatest(not_before, case when attempts > 0 then ${again}::numeric else ${at}::numeric end) as comes from (${oldest(channelId)}) first
                 order by comes, attempts, random() limit 1
             ), woken as (
                 update ${outbox} set available_at = to_timestamp(pick.comes / 1000) from pick
@@ -397,5 +398,11 @@ export const release = (
     );
 };
 
-/** A second after the first try that failed, and twice as long after each one that follows. */
-export const backoff = (attempt: number) => 1000 * 2 ** (attempt - 1);
+/**
+ * A second after the first try that failed, and twice as long after each one that follows. A service that hangs up may
+ * also be one that is starting and has seen nothing, so its 8 tries take a quarter of an hour.
+ */
+export const backoff = (attempt: number, went?: Went) =>
+    went === "closed"
+        ? Math.min(MOST_WAIT_MS, 1000 * 4 ** (attempt - 1))
+        : 1000 * 2 ** (attempt - 1);

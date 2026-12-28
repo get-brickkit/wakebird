@@ -20,7 +20,7 @@ import {
     setOwnerMailPartly,
     type Part,
 } from "../../../last-failure";
-import type { Trouble } from "../../../pace";
+import type { Trouble, Went } from "../../../pace";
 import { backoff, olderNoticeWaits, putBack } from "../../../waiting-alerts";
 import { Db, Pace, Smtp } from "../context";
 import { ownersOf } from "../helpers";
@@ -124,6 +124,7 @@ export const notifyLocation = uptime.listener({
         let ended = false;
         let dead = false;
         let counts = true;
+        let went: Went = "sent";
         const told = Effect.gen(function* () {
             if (channel) {
                 const notifier = yield* Notifier;
@@ -159,7 +160,7 @@ export const notifyLocation = uptime.listener({
                                     return;
                                 }
                                 ended = true;
-                                const went = wentOf(results);
+                                went = wentOf(results);
                                 const latest = pace.done(channel.id, went);
                                 trouble = latest;
                                 // As with alerts: a channel that fails uses up one try, and a refusal none.
@@ -248,8 +249,8 @@ export const notifyLocation = uptime.listener({
         }
         if (again) {
             const at = Math.max(
-                (yield* Clock.currentTimeMillis) + backoff(delivery.attempt),
-                trouble!.until,
+                (yield* Clock.currentTimeMillis) + backoff(delivery.attempt, went),
+                trouble!.again,
             );
             yield* putBack(db, row, { at, counts, reason, dead });
         }
