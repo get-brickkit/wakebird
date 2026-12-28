@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import * as Brick from "@brickkit/core";
-import { Detail } from "../../../queries";
+import { Detail } from "../../../../web/shared/monitor-view";
 import { Actor } from "../actor";
 import { Queries } from "../context";
 import { uptime } from "../uptime.service";

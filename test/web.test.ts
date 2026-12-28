@@ -86,6 +86,7 @@ const monitor = (id: string, extra: Partial<MonitorView> = {}): MonitorView => (
         certDaysLeft: null,
         certNote: null,
         error: null,
+        timing: null,
         at: 1000,
     },
     heartbeats: [],

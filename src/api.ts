@@ -5,7 +5,8 @@ import { Effect } from "effect";
 import type { Auth } from "./auth";
 import { member } from "./auth-schema";
 import { MONITOR_KINDS } from "../web/shared/monitor-types";
-import type { MonitorView, createQueries } from "./queries";
+import type { MonitorView } from "../web/shared/monitor-view";
+import type { createQueries } from "./queries";
 
 type Queries = ReturnType<typeof createQueries>;
 
