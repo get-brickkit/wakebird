@@ -164,7 +164,7 @@ const stillTold = (db: any, channel: Channel, rows: readonly WaitingAlert[]) =>
     });
 
 const toldAs = ({ told }: NotifyFailed) =>
-    told === "maybe" ? "slow" : told === "closed" ? "closed" : told === "no" ? "unsent" : "failed";
+    told === "maybe" ? "slow" : told === "no" ? "unsent" : "failed";
 
 /** How the channel does, by what its Apprise URLs or its only address answered. */
 export const wentOf = (results: readonly Part["result"][]): Went => {
@@ -177,7 +177,7 @@ export const wentOf = (results: readonly Part["result"][]): Went => {
     if (failed.length === 0 || results.includes("sent")) return "sent";
     if (failed.length < results.length || failed.every((e) => e.told === "some")) return "partly";
     const told = failed.map(toldAs);
-    return (["slow", "closed", "failed"] as const).find((went) => told.includes(went)) ?? "unsent";
+    return (["slow", "failed"] as const).find((went) => told.includes(went)) ?? "unsent";
 };
 
 /** What `lastFailure` adds to the reason. Null: it is not shown yet. */
@@ -234,12 +234,12 @@ const waitForChannel = (
     reason: string,
     now: number,
 ): Later => {
-    const slow = went === "slow" || went === "closed";
+    const slow = went === "slow";
     const counts =
         slow ||
         ((went === "failed" || went === "unsent") &&
             pace.uses(channel.id, alertKey(row.id, channel.id)));
-    const again = now + backoff(row.attempts, went);
+    const again = now + backoff(row.attempts);
     return {
         at: slow ? Math.max(far, again) : far,
         counts,

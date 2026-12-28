@@ -61,7 +61,7 @@ export const GIVE_UP_MS = 60 * 60_000;
 
 /**
  * `rejected`: the service takes no such message, which says nothing about the next one. `partly`: of the Apprise URLs,
- * only some that fail were left. `slow` and `closed`: it has the alert maybe, and gave no answer in time or hung up.
+ * only some that fail were left. `slow`: it has the alert maybe, and gave no answer in time.
  * `unsent`: it could not be reached.
  */
 export type Went =
@@ -71,7 +71,6 @@ export type Went =
     | "rejected"
     | "partly"
     | "slow"
-    | "closed"
     | { limited: number | undefined };
 type Reader = keyof typeof BEGIN;
 export interface Trouble {
@@ -230,9 +229,9 @@ export const makePace = (clock: () => number = Date.now) => {
                     s.singleWorks = false;
                 } else if (s.brokenMany > 1) s.singleWorks = true;
             }
-            if (went === "sent" || went === "slow" || went === "closed") {
+            if (went === "sent" || went === "slow") {
                 s.works ||= went === "sent";
-                s.slow = went !== "sent";
+                s.slow = went === "slow";
                 s.repeatAt = 0;
                 s.silentSince = went === "sent" ? null : (s.silentSince ?? now);
                 s.troubleSince = null;

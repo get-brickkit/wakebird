@@ -26,10 +26,10 @@ export class NotifyFailed extends Data.TaggedError("NotifyFailed")<{
     /** The service answered with a 5xx. */
     readonly broken?: boolean;
     /**
-     * Another try may repeat the alert. "maybe": it was sent, and no answer came in time. "closed": it was sent, and the
-     * connection ended without an answer. "some": an Apprise configuration told only some of its services. "no": the request never left, so this try repeats nothing.
+     * Another try may repeat the alert. "maybe": it was sent, and no answer came in time. "some": an Apprise configuration
+     * told only some of its services. "no": the request never left, so this try repeats nothing.
      */
-    readonly told?: "some" | "maybe" | "closed" | "no";
+    readonly told?: "some" | "maybe" | "no";
 }> {
     // What Brick stores in the outbox and writes to the log.
     override get message() {
@@ -491,7 +491,8 @@ const post = (net: Net, request: Requester, out: Outgoing, onSent?: () => void) 
                     typeof code === "string"
                         ? `the request failed (${code})`
                         : "the request failed",
-                told: sent ? "closed" : "no",
+                // One that hangs up may only be starting: the alert keeps its hour, as after a 5xx.
+                told: sent ? undefined : "no",
             });
         },
     }).pipe(

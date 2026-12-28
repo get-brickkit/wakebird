@@ -12,21 +12,17 @@ wakebird.dev/changelog is made from this file, without the unreleased text.
 
 ### 🚪 Knock, knock. Knock, knock. Knock, knock.
 
-A webhook that opened your ticket and then answered with an error (HTTP 5xx) looked broken, so Wakebird sent the same
-alert again. And again. Up to 66 times in an hour, and you closed 66 tickets.
+A webhook that opened your ticket and then answered with an error looked broken, so Wakebird sent the same alert again.
+And again. Up to 66 times in an hour, and you closed 66 tickets.
 
 Now an alert that the service was sent already comes back after 1 second, then 2, 4 and so on, up to 5 minutes apart:
-about 20 times in an hour. An alert that it has not been sent yet still asks within a minute, and a service that cannot
-be reached at all is still asked every minute.
+about 20 times in an hour. That goes for every answer that is an error, such as HTTP 403 or 500, and for a service that
+closes the connection without an answer.
 
-The price: when such a service works again and no new alert comes, the ones that wait can reach it up to 5 minutes later,
-and not one.
-
-### 📞 It hung up on us
-
-A service that takes an alert and closes the connection without a word may have it, or may only be starting. Wakebird
-now sends that alert up to 8 times in about 16 minutes, and the other alerts no longer wait behind it. Before, it kept
-trying for an hour. If the service hangs up on all 8 tries, that alert is given up and the channel says so.
+- **When the service works again, an alert can come up to 5 minutes after that.** Before, it was one minute.
+- An alert that the service has not been sent yet still asks within a minute, and when it gets through, the others follow.
+- A service that cannot be reached at all is still asked every minute.
+- An alert is still given up after an hour of this, and the channel shows it.
 
 ### 🐌 Slow chat, short queue
 

@@ -502,11 +502,12 @@ describe("a service that does not answer in time", () => {
         expect((await late(false)).told).toBe("no");
     });
 
-    it("has it maybe when it hangs up without an answer, and not when nobody listens", async () => {
+    it("counts as failing when it hangs up without an answer, and as not told when nobody listens", async () => {
         const server = createServer((socket) => socket.once("data", () => socket.destroy()));
         await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
         const { port } = server.address() as AddressInfo;
-        expect((await failureAt(port)).told).toBe("closed");
+        // Not "maybe": it may only be starting, and an alert has few tries of those.
+        expect((await failureAt(port)).told).toBeUndefined();
         expect((await failureAt(port, false)).told).toBe("no");
         await new Promise((closed) => server.close(closed));
         expect((await failureAt(port)).told).toBe("no");
@@ -692,6 +693,97 @@ const until = async (ready: () => boolean | Promise<boolean>, seconds = 15) => {
 const timer = { dispatch: { intervalMs: 50 } };
 
 describeDatabase("alerts in a storm", () => {
+    /** Alerts to a webhook, and a notice about a location, over requests that end as `answer` says at that minute. */
+    const through = async (
+        count: number,
+        answer: (minute: number, call: number) => number | "hangs up" | "refuses",
+    ) => {
+        let now = 0;
+        let calls = 0;
+        const got = new Set<string>();
+        const notifier = notifierLayer(
+            fakeNet({}, () => true),
+            async (_net, _url, { onSent, body }) => {
+                const status = answer(now / 60_000, ++calls);
+                if (status === "refuses")
+                    throw Object.assign(new Error(), { code: "ECONNREFUSED" });
+                onSent!();
+                if (status === "hangs up") throw Object.assign(new Error(), { code: "ECONNRESET" });
+                const { monitor, location } = JSON.parse(body!);
+                if (status === 200) got.add(monitor?.id ?? location.id);
+                return { status };
+            },
+        ).pipe(Layer.provide(Layer.succeed(Mailer, { send: () => Effect.void })));
+        const s = await storm({ hook: "webhook" }, { notifier, dispatch: { timer: false } });
+        await s.alert(await s.add(count));
+        const [{ orgId }] = await s.x.db.select().from(monitors);
+        const from = Date.now();
+        await s.x.db.insert(locations).values({
+            id: "place",
+            orgId,
+            name: "Paris",
+            channelId: s.ids.hook,
+            tokenHash: "x",
+        });
+        await s.x.db.insert(outbox).values({
+            id: "offline",
+            eventId: "offline",
+            listener: "notify-location",
+            name: "uptime.locationOffline",
+            payload: {
+                orgId,
+                locationId: "place",
+                name: "Paris",
+                since: from,
+                at: from,
+                upgrade: false,
+            },
+            occurredAt: new Date(from),
+            availableAt: new Date(from),
+            status: "pending",
+        });
+        const rows = async () => (await s.x.rows(outbox)) as (typeof outbox.$inferSelect)[];
+        for (let i = 0; i < 2000; i++) {
+            const all = await rows();
+            const waits = all.filter((row) => row.status === "pending");
+            if (waits.length === 0) break;
+            now = Math.max(now, Math.min(...waits.map((row) => row.availableAt.getTime())) - from);
+            await s.next();
+        }
+        const dead = (await rows()).filter((row) => row.status === "dead").map((row) => row.id);
+        return { got: got.size, dead, calls, minutes: now / 60_000 };
+    };
+
+    it("loses nothing to a service that hangs up for half an hour", async () => {
+        const hung = await through(1, (minute) => (minute < 30 ? "hangs up" : 200));
+        expect(hung).toMatchObject({ got: 2, dead: [] });
+        expect(hung.minutes).toBeLessThan(36);
+        // And to one that starts again and again.
+        const loop = await through(1, (minute) =>
+            minute >= 30 ? 200 : (minute * 60) % 40 < 10 ? "refuses" : "hangs up",
+        );
+        expect(loop).toMatchObject({ got: 2, dead: [] });
+    });
+
+    it("gives up an alert after an hour when the service always hangs up, and not before", async () => {
+        const { got, dead, minutes, calls } = await through(1, () => "hangs up");
+        expect([got, dead.length]).toEqual([0, 2]);
+        expect(minutes).toBeGreaterThanOrEqual(60);
+        expect(calls).toBeLessThan(60);
+    });
+
+    it("loses nothing to a service that hangs up and answers 503 in turn", async () => {
+        const turns = (minute: number, call: number) =>
+            minute >= 30 ? 200 : call % 2 ? "hangs up" : 503;
+        expect(await through(1, turns)).toMatchObject({ got: 2, dead: [] });
+        expect(await through(40, turns)).toMatchObject({ got: 41, dead: [] });
+    });
+
+    it("loses nothing to a service that hangs up on every second request", async () => {
+        const second = (_: number, call: number) => (call % 2 ? "hangs up" : 200);
+        expect(await through(100, second)).toMatchObject({ got: 101, dead: [] });
+    });
+
     it("tells people of 100 monitors at once in a few messages, and programs one by one", async () => {
         const s = await storm({ chat: "slack", hook: "webhook" }, timer);
         const all = await s.add(100);
@@ -1126,24 +1218,6 @@ describeDatabase("alerts in a storm", () => {
         expect(waits.availableAt.getTime() - gave.availableAt.getTime()).toBeLessThan(61 * SECOND);
         await s.next();
         expect(s.services.hook!.calls).toBe(calls + 1);
-    });
-
-    it("gives an alert that a service hangs up on 8 tries in a quarter of an hour", async () => {
-        const s = await storm({ hook: "webhook" }, { dispatch: { timer: false } });
-        s.services.hook!.answer = () =>
-            Effect.fail(new NotifyFailed({ reason: "the request failed", told: "closed" }));
-        await s.alert(await s.add(1));
-        await s.x.app.events!.drain();
-        const from = Date.now();
-        let last = from;
-        for (let i = 0; i < 30 && (await s.states())[0] !== "dead 8"; i++) {
-            last = (await s.alerts())[0].availableAt.getTime();
-            await s.next();
-        }
-        expect(await s.states()).toEqual(["dead 8"]);
-        expect(s.services.hook!.calls).toBe(8);
-        expect((last - from) / 60_000).toBeGreaterThan(15);
-        expect((last - from) / 60_000).toBeLessThan(17);
     });
 
     it("gives the reasons for which outages ended in one message for many", async () => {
