@@ -1209,8 +1209,6 @@ While Wakebird cannot reach Postgres, nothing is checked and no alert is sent. T
 
 Nobody could reach Wakebird during the outage, so the silence of push monitors and check locations counts from its end.
 
-After a failover, old connections can stay open and never answer, while new ones work. Wakebird replaces them. If work that was under way still waits for one after a minute, the server says so in the log and ends with an error, so that Docker or your platform starts it again. Without a restart policy, such as \`restart: unless-stopped\`, it stays off.
-
 The health check at \`/_health\` says that the server runs and answers. **It does not cover the database**, so the container stays healthy during such an outage. That is on purpose: a restart does not bring the database back, and some platforms restart an unhealthy container again and again. To hear of an outage, monitor \`/api/v1/monitors\` from somewhere else, with an API key: it answers 503 while the database is away.
 
 ## Behind a proxy

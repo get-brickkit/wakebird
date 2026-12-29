@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
 import postgres from "postgres";
 import { checks, monitorAlerts, monitors, outbox, schedules } from "../src/schema";
+import { makeClockJump } from "../src/clock-jump";
 import { isStranded } from "../src/schedule-clock";
 import { hearAgain, hearPushesAgain } from "../src/silence";
 import { describeDatabase, prepareDatabase } from "./db";
@@ -9,6 +10,54 @@ import { open } from "./helpers";
 import { BUN, freePort, run, until, untilItAnswers, type Child } from "./locations-system";
 
 const DAY = 86_400_000;
+
+describe("a clock that was ahead", () => {
+    const MIN = 60_000;
+    const clock = () => {
+        const at = { wall: 1e12, steady: 0 };
+        const jump = makeClockJump(
+            () => at.wall,
+            () => at.steady,
+        );
+        const pass = (ms: number, jumped = 0) => {
+            at.steady += ms;
+            at.wall += ms + jumped;
+            return jump.isRecent();
+        };
+        return { jump, pass };
+    };
+
+    it("is looked for after the start, and after it was set back", () => {
+        const { pass } = clock();
+        expect(pass(15_000)).toBe(true);
+        expect(pass(3 * MIN)).toBe(false);
+        expect(pass(5000, -90 * MIN)).toBe(true);
+        expect(pass(3 * MIN)).toBe(false);
+        // A second or two, or forwards, leaves nothing behind.
+        expect(pass(5000, -20_000)).toBe(false);
+        expect(pass(5000, 90 * MIN)).toBe(false);
+    });
+
+    it("is put right at most once an hour", () => {
+        const { jump, pass } = clock();
+        expect(pass(5000)).toBe(true);
+        jump.settled();
+        expect(pass(5000)).toBe(false);
+        expect(pass(5000, -90 * MIN)).toBe(false);
+        expect(pass(61 * MIN)).toBe(true);
+    });
+
+    it("is looked for once an hour, for a server that wrote such times and is gone", () => {
+        const { jump, pass } = clock();
+        expect(pass(3 * MIN)).toBe(false);
+        expect(pass(30 * MIN)).toBe(false);
+        expect(pass(28 * MIN)).toBe(true);
+        jump.settled();
+        expect(pass(5000)).toBe(false);
+        expect(pass(59 * MIN)).toBe(false);
+        expect(pass(2 * MIN)).toBe(true);
+    });
+});
 
 describe("a schedule after a clock that was ahead", () => {
     const now = Date.parse("2027-01-10T03:16:59Z");

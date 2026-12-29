@@ -93,16 +93,45 @@ describe("the page while the server cannot reach its database", () => {
     });
 });
 
+const query = async <A>(ask: (sql: postgres.Sql) => Promise<A>): Promise<A> => {
+    const sql = postgres(process.env.TEST_DATABASE_URL!, { max: 1 });
+    try {
+        return await ask(sql);
+    } finally {
+        await sql.end();
+    }
+};
+
 describeDatabase("a server whose database goes away", () => {
     const children: Child[] = [];
     const port = freePort();
     const base = `http://127.0.0.1:${port}`;
     const open = new Set<Socket>();
     let isUp = true;
+    let isRecovering = false;
+    let stored = 0;
+    /** Takes a backup and never says so. */
+    const store = Bun.serve({
+        port: 0,
+        idleTimeout: 0,
+        fetch: () => {
+            stored++;
+            return new Promise<Response>(() => {});
+        },
+    });
     let server: Child;
     let cookie = "";
     const line = createServer((from) => {
         if (!isUp) return void from.destroy();
+        if (isRecovering) {
+            const said =
+                "SFATAL\0VFATAL\0C57P03\0Mthe database system is not yet accepting connections\0\0";
+            const size = Buffer.alloc(4);
+            size.writeInt32BE(said.length + 4);
+            const answer = Buffer.concat([Buffer.from("E"), size, Buffer.from(said)]);
+            from.on("error", () => {});
+            return void from.once("data", () => from.end(answer));
+        }
         const { hostname, port: to } = new URL(process.env.TEST_DATABASE_URL!);
         const there = connect(Number(to) || 5432, hostname);
         for (const [socket, other] of [
@@ -149,6 +178,10 @@ describeDatabase("a server whose database goes away", () => {
                 ADMIN_EMAIL: "owner@example.com",
                 ADMIN_PASSWORD: "correct horse battery",
                 ...PRIVATE,
+                BACKUP_S3_BUCKET: "b",
+                BACKUP_S3_ACCESS_KEY_ID: "k",
+                BACKUP_S3_SECRET_ACCESS_KEY: "s",
+                BACKUP_S3_ENDPOINT: store.url.origin,
             },
         );
         await untilItAnswers(server, base, 90_000);
@@ -164,6 +197,7 @@ describeDatabase("a server whose database goes away", () => {
         await Promise.all(children.map((child) => child.process.exited));
         for (const socket of open) socket.destroy();
         line.close();
+        await store.stop(true);
     });
 
     it(
@@ -191,12 +225,12 @@ describeDatabase("a server whose database goes away", () => {
             expect((await ask("/_health")).status).toBe(200);
             // Brick looks into the database four times a second, so this would be eight long errors.
             await Bun.sleep(2000);
-            // A question that was on its way when the line was cut may still say that it failed.
-            expect(said().filter((l) => l.startsWith("[Brick")).length).toBeLessThan(3);
-            expect(said().filter((l) => l.startsWith("[uptime]"))).toHaveLength(1);
+            expect(said()).toHaveLength(1);
             isUp = true;
             await until("it is back", 10_000, async () => (await overview()).status === 200);
-            expect(server.log()).toContain("The database is back after");
+            await until("the log says so", 5000, async () =>
+                server.log().includes("The database is back after"),
+            );
             expect(server.log()).not.toContain("Failed query");
         },
         LIMIT,
@@ -212,6 +246,7 @@ describeDatabase("a server whose database goes away", () => {
                     {
                         name: "slow",
                         url: site.url.href,
+                        timeoutMs: 2000,
                         paused: true,
                     },
                 )
@@ -279,6 +314,94 @@ describeDatabase("a server whose database goes away", () => {
             return monitors.find((m: any) => m.id === id)?.lastCheckedAt !== null;
         });
     }, 40_000);
+
+    /** The monitor "job" is made due, and has to be checked. */
+    const isChecked = async () => {
+        await query((sql) => sql`update monitors set last_checked_at = 1 where name = 'job'`);
+        await until("the monitor is checked", 20_000, () =>
+            query(async (sql) => {
+                const [row] =
+                    await sql`select last_checked_at as at from monitors where name = 'job'`;
+                return Number(row!.at) > 1;
+            }),
+        );
+    };
+    const renew = () => {
+        for (const socket of open) socket.destroy();
+    };
+    const readOnly = (value: "on" | "off") =>
+        query(async (sql) => {
+            await sql`set default_transaction_read_only = off`;
+            const [db] = await sql`select current_database() as name`;
+            await sql.unsafe(
+                `alter database "${db!.name}" set default_transaction_read_only = ${value}`,
+            );
+        });
+
+    it.each([
+        ["in recovery", "not yet accepting connections"],
+        ["read-only", "in a read-only transaction"],
+    ])(
+        "writes one line about a database that is %s",
+        async (how, why) => {
+            const from = server.log().length;
+            try {
+                if (how === "read-only") await readOnly("on");
+                else isRecovering = true;
+                renew();
+                await Bun.sleep(6000);
+                const said = server.log().slice(from).trim().split("\n");
+                expect(said.filter((line) => line.includes(why)).length).toBeLessThan(2);
+                // Closing the connections for this test has a line too, and one that they are back.
+                expect(said.length).toBeLessThan(4);
+            } finally {
+                isRecovering = false;
+                if (how === "read-only") await readOnly("off");
+                renew();
+            }
+            await isChecked();
+        },
+        60_000,
+    );
+
+    it("waits for a table that is locked, with a dashboard open", async () => {
+        const from = server.log().length;
+        const locked = query((sql) =>
+            sql.begin(async (tx) => {
+                await tx`lock table monitors in access exclusive mode`;
+                await tx`select pg_sleep(12)`;
+            }),
+        );
+        await Bun.sleep(200);
+        // Bun ends a request that is silent for 10 seconds.
+        const overview = () => ask("/api/uptime/overview", { cookie }).catch(() => null);
+        const asked = Array.from({ length: 12 }, overview);
+        await locked;
+        await Promise.all(asked);
+        expect((await overview())?.status).toBe(200);
+        expect(server.log().slice(from)).not.toContain("Cannot reach the database");
+        await isChecked();
+    }, 60_000);
+
+    it.skipIf(!Bun.which("pg_dump"))(
+        "checks on after a blink of the database while a backup is slow",
+        async () => {
+            await query(
+                (sql) => sql`update brick_schedules set next_at = now() where name = 'backup'`,
+            );
+            await until("the backup is on its way", 20_000, async () => stored > 0);
+            cut();
+            await Bun.sleep(2000);
+            isUp = true;
+            await isChecked();
+            const [backup] = await query(
+                (sql) => sql`select run_id from brick_schedules where name = 'backup'`,
+            );
+            expect(backup!.run_id).not.toBeNull();
+            expect(server.process.exitCode).toBeNull();
+        },
+        60_000,
+    );
 
     it("does not warn about the visitor's address, and limits sign-in by it", async () => {
         expect(server.log()).not.toContain("client IP");

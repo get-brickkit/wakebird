@@ -18,10 +18,11 @@ const NOT_ON_DEMAND: Record<MonitorKind["source"], string | null> = {
 
 const STOPPING = "The server is stopping, so there is no result. Try again soon.";
 
-const cutOff = () =>
+/** The database can go while the site is asked: then there is a result, and nobody to save it. */
+const unsaved = (error: unknown) =>
     isDatabaseGone()
-        ? new DatabaseGone({ message: DATABASE_GONE })
-        : new Brick.BadRequest({ message: STOPPING });
+        ? Effect.fail(new DatabaseGone({ message: DATABASE_GONE }))
+        : Effect.die(error);
 
 export const check = uptime.action({
     name: "check",
@@ -50,12 +51,12 @@ export const check = uptime.action({
         if (refusal) return yield* new Brick.BadRequest({ message: refusal });
         let outcome;
         if (isLocated(found)) {
-            const verdict = yield* checking.rounds.checkNow(found).pipe(Effect.orDie);
+            const verdict = yield* checking.rounds.checkNow(found).pipe(Effect.catch(unsaved));
             if (verdict === "nobody")
                 return yield* new Brick.BadRequest({
                     message: "Nothing can check it: every location of this monitor is offline",
                 });
-            if (verdict === "stopped") return yield* cutOff();
+            if (verdict === "stopped") return yield* new Brick.BadRequest({ message: STOPPING });
             if (verdict === "undecided")
                 return yield* new Brick.BadRequest({
                     message:
@@ -73,8 +74,8 @@ export const check = uptime.action({
                 });
             outcome = verdict;
         } else {
-            outcome = yield* checking.checkMonitor(found).pipe(Effect.orDie);
-            if (outcome === null) return yield* cutOff();
+            outcome = yield* checking.checkMonitor(found).pipe(Effect.catch(unsaved));
+            if (outcome === null) return yield* new Brick.BadRequest({ message: STOPPING });
         }
         return {
             ok: outcome.ok,

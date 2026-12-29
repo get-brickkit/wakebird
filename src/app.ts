@@ -1,6 +1,5 @@
 import "./reflect";
 import * as Brick from "@brickkit/core";
-import { sql } from "drizzle-orm";
 import { Effect, Layer, Redacted } from "effect";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -13,11 +12,12 @@ import { mountEndpoints, staticDirFromEnv } from "./endpoints";
 import { endLeftClaims } from "./left-claims";
 import { migrate } from "./migrate";
 import { ignoredDatabase } from "./pg";
-import { refuseWhileGone, watchDatabase } from "./outage";
+import { isDatabaseGone, refuseWhileGone, watchDatabase } from "./outage";
 import { scheduleClock } from "./schedule-clock";
+import { installTroubleLog } from "./trouble-log";
 import { runWorker } from "./worker";
 import { Auth, Db, Settings } from "./services/uptime/context";
-import { cache, database, databaseUrl, tls, uptime } from "./services/uptime/uptime.service";
+import { cache, databaseUrl, tls, uptime } from "./services/uptime/uptime.service";
 import { checkProvider } from "./sso";
 
 // A location runs from the same image and stops here: no database, no open port. It never returns.
@@ -107,15 +107,8 @@ const lastResort = Brick.background(
 
 const stranded = scheduleClock(() => app.events!.schedules!);
 
-const outages = watchDatabase(
-    Effect.gen(function* () {
-        const own = yield* Db;
-        // Brick opens its pool with the app, and not in this layer.
-        const brick = yield* Effect.promise(() => app.runPromise(database.Database));
-        return [own.ping, brick.execute(sql`select 1`)];
-    }),
-    { url: databaseUrl, ssl: tls.ssl, events: () => app.events! },
-);
+const troubles = installTroubleLog(isDatabaseGone);
+const outages = watchDatabase({ url: databaseUrl, ssl: tls.ssl }, troubles.failed);
 
 const app: Brick.App = Brick.App({
     services: [uptime],
