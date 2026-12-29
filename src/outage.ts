@@ -9,6 +9,7 @@ import { DATABASE, failureOf } from "./trouble-log";
 const TRY_AGAIN_MS = 500;
 const PING_MS = 10_000;
 const PING_LIMIT_MS = 5_000;
+const POOL_LIMIT_MS = 2_000;
 
 /** Since when the database cannot be reached. One database for the whole process. */
 let since: number | null = null;
@@ -56,8 +57,12 @@ export const refuseWhileGone = Brick.Plugin({
 /**
  * Keeps one idle session, which ends the moment that Postgres does, only to know whether the database answers. Nothing
  * else depends on it: Brick's loops ask on by themselves.
+ *
+ * `pools` ask one question over each pool that the server works with. This session may be the only one that cannot be
+ * opened, so one answer from them means that nothing is gone. No answer proves nothing: they may only be busy.
  */
-export const watchDatabase = (
+export const watchDatabase = <R>(
+    pools: Effect.Effect<readonly Effect.Effect<unknown, unknown>[], never, R>,
     { url, ssl }: { url: Effect.Effect<Redacted.Redacted, unknown>; ssl?: DatabaseTls["ssl"] },
     failed: (failure: ReturnType<typeof failureOf>) => void,
 ) => {
@@ -71,6 +76,7 @@ export const watchDatabase = (
             url: yield* url,
             ssl,
             connectTimeout: PING_LIMIT_MS,
+            applicationName: "wakebird-watch",
         });
         const pinned = yield* connection.pin;
         const queue = yield* pinned.listen("wakebird_outage");
@@ -83,18 +89,27 @@ export const watchDatabase = (
         // Only a new session that fails as well says something about the database.
         yield* Effect.raceFirst(Effect.forever(Queue.take(queue)), pings).pipe(Effect.ignore);
     }).pipe(Effect.scoped);
+    const poolAnswers = Effect.flatMap(pools, (asks) =>
+        Effect.raceAll(asks.map((ask) => Effect.timeout(ask, POOL_LIMIT_MS))),
+    ).pipe(
+        Effect.as(true),
+        Effect.catchCause(() => Effect.succeed(false)),
+    );
     return Brick.background(
         "database",
         session.pipe(
             Effect.catchCause((cause) => {
                 if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(cause);
                 const failure = failureOf(cause);
-                // An error of another kind is an answer, such as that no connection is free.
-                if (failure.key === DATABASE) {
-                    since ??= Date.now();
-                    failed(failure);
-                } else answers();
-                return Effect.sleep(TRY_AGAIN_MS);
+                return Effect.gen(function* () {
+                    // An error of another kind is an answer, such as that no connection is free.
+                    if (failure.key !== DATABASE || (yield* poolAnswers)) answers();
+                    else {
+                        since ??= Date.now();
+                        failed(failure);
+                    }
+                    yield* Effect.sleep(TRY_AGAIN_MS);
+                });
             }),
             Effect.forever,
         ),

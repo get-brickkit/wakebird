@@ -1,4 +1,13 @@
 import { describe, expect, it } from "bun:test";
+import { eq, sql } from "drizzle-orm";
+import { Cause, Effect, Exit, Layer, Redacted, Scope } from "effect";
+import { isDatabaseGone, watchDatabase } from "../src/outage";
+import { PROTOCOL } from "../src/protocol";
+import { locations } from "../src/schema";
+import { hearAgain, hearPushesFrom } from "../src/silence";
+import { describeDatabase, TEST_DATABASE_URL } from "./db";
+import { open } from "./helpers";
+import { until } from "./locations-system";
 import { CHECK_BROKE, makeTroubleLog } from "../src/trouble-log";
 
 const MIN = 60_000;
@@ -73,12 +82,16 @@ describe("the log of work in the background that fails", () => {
         error("[Brick events]", postgres("42P01", 'relation "brick_outbox" does not exist'));
         error("[Brick schedules]", postgres("42P01", 'relation "brick_schedules" does not exist'));
         error("[Brick events]", new Error("a bug"));
-        expect(lines.map((line) => line.split(": ")[1]!.split(".")[0])).toEqual([
+        const told = lines.filter((line) => line.startsWith("[uptime]"));
+        expect(told.map((line) => line.split(": ")[1]!.split(".")[0])).toEqual([
             "connect ECONNREFUSED",
             'relation "brick_outbox" does not exist',
             'relation "brick_schedules" does not exist',
             "a bug",
         ]);
+        // Those that are not about the connection are there as Brick wrote them, once.
+        error("[Brick events]", new Error("a bug"));
+        expect(lines.filter((line) => line.startsWith("[Brick "))).toHaveLength(3);
     });
 
     it("writes a sweep that breaks as it is, and not again for the same reason", () => {
@@ -120,4 +133,78 @@ describe("the log of work in the background that fails", () => {
         error(CHECK_BROKE, "blog", refused);
         expect(lines).toHaveLength(2 * others.length + 1);
     });
+});
+
+describeDatabase("what the driver says", () => {
+    const write = () => {
+        const lines: string[] = [];
+        const add = (...args: unknown[]) => void lines.push(args.map(String).join(" "));
+        return { lines, log: makeTroubleLog(() => false, { error: add, log: add }) };
+    };
+
+    it("is no lost database when a query of a sweep fails, and keeps its query", async () => {
+        const x = await open({ dispatch: { timer: false } });
+        const a = await x.signUp();
+        const place = await a.call("/api/uptime/add-location", { name: "Paris" });
+        await x.db
+            .update(locations)
+            .set({ lastSeenAt: Date.now() - 600_000, protocol: PROTOCOL })
+            .where(eq(locations.id, place.id));
+        await x.db.execute(sql`create function no_events() returns trigger language plpgsql
+            as $$ begin raise exception 'no events today'; end $$`);
+        await x.db.execute(sql`create trigger no_events before insert on brick_outbox
+            for each row execute function no_events()`);
+        try {
+            hearAgain(Date.now() - 600_000);
+            const exit = await Effect.runPromise(
+                Effect.exit(Effect.tryPromise({ try: () => x.sweep(), catch: (error) => error })),
+            );
+            const text = Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "";
+            expect(text).toContain("Query failed");
+            const { lines, log } = write();
+            const args = ["[ERROR]", "[Brick] Schedule 'location-sweep' failed (attempt 1)", text];
+            expect(log.takes(args)).toBe(true);
+            expect(lines[0]).toBe(args.join(" "));
+            expect(lines.join()).toContain("no events today");
+            expect(lines.join()).not.toContain("Cannot reach the database");
+        } finally {
+            hearPushesFrom(0);
+            await x.db.execute(sql`drop trigger no_events on brick_outbox`);
+            await x.db.execute(sql`drop function no_events`);
+        }
+    });
+
+    it.each([
+        ["answers", Effect.void, false],
+        ["fails", Effect.fail("refused"), true],
+        ["is only busy", Effect.never, true],
+    ] as const)(
+        "a watch without a session asks a pool first, which %s",
+        async (_, pool, isGone) => {
+            // Nobody listens there.
+            const url = new URL(TEST_DATABASE_URL!);
+            url.port = "1";
+            let asked = 0;
+            let isBack = false;
+            const ask = Effect.suspend((): Effect.Effect<unknown, unknown> => {
+                asked++;
+                return isBack ? Effect.void : pool;
+            });
+            const scope = Scope.makeUnsafe();
+            const watch = watchDatabase(
+                Effect.succeed([Effect.fail("the other pool"), ask]),
+                { url: Effect.succeed(Redacted.make(url.href)) },
+                () => {},
+            );
+            await Effect.runPromise(
+                Scope.provide(Layer.build(watch as never), scope) as Effect.Effect<unknown>,
+            );
+            await until("it asked twice", 10_000, async () => asked > 1);
+            expect(isDatabaseGone()).toBe(isGone);
+            isBack = true;
+            await until("nothing is gone", 5000, async () => !isDatabaseGone());
+            await Effect.runPromise(Scope.close(scope, Exit.void));
+        },
+        20_000,
+    );
 });

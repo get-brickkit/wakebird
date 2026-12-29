@@ -14,11 +14,14 @@ const SWEEP = /^\[Brick\] Schedule '(check-due|location-sweep)' failed \(attempt
 /** Ours, for each check that was running when the database went. */
 export const CHECK_BROKE = "[uptime] check of %s broke:";
 
-const AWAY = /\b(PgConnection|PgPool): |\b57P0\d\b/;
+/** The driver begins the error of every query with its own name, also when the database has answered. */
+const AWAY = /\b(PgConnection|PgPool): (?!Query failed)|\bConnectionError: |\b57P0\d\b/;
 const SQLSTATE = /^[0-9A-Z]{5}$/;
 
 interface Failure {
     key: string;
+    /** Read-only, or out of something: the reason says it all, and where it was noticed says nothing. */
+    isState?: boolean;
     reason: string;
 }
 
@@ -42,7 +45,7 @@ export function failureOf(thrown: unknown): Failure {
         // Shutting down, starting or in recovery.
         if (code.startsWith("57P")) return { key: DATABASE, reason };
         // Read-only, or out of something: each statement says it in other words.
-        if (/^(25|53)/.test(code)) return { key: code, reason };
+        if (/^(25|53)/.test(code)) return { key: code, reason, isState: true };
         return { key: `${code} ${reason}`, reason };
     }
     return { key: isConnection ? DATABASE : reason, reason };
@@ -77,6 +80,12 @@ export function makeTroubleLog(
         );
     };
 
+    /** The first one as it is: only there stand the query and where it broke. */
+    const once = (failure: Failure, args: readonly unknown[]) => {
+        if (!troubles.has(failure.key)) write.error(...args);
+        failed(failure);
+    };
+
     /** Regularly: for what is over, and what still goes on. */
     const look = () => {
         const at = now();
@@ -107,7 +116,9 @@ export function makeTroubleLog(
         const [first, second] = args;
         if (typeof first !== "string") return false;
         if (LOOP.test(first) && args.length === 2) {
-            failed(failureOf(second));
+            const { key, reason, isState } = failureOf(second);
+            if (key === DATABASE || isState) failed({ key, reason });
+            else once({ key: `${first} ${key}`, reason }, args);
             return true;
         }
         // Only what the database did to a check. Any other reason is about the check.
@@ -126,12 +137,7 @@ export function makeTroubleLog(
             ? DATABASE
             : `${second.replace(/\d+/, "")} ${text.replace(/^\s*params: .*$/gm, "")}`;
         if (key === DATABASE) failed({ key, reason: /cause: \w*:? ?(.*)/.exec(text)?.[1] ?? line });
-        else if (troubles.has(key)) failed({ key, reason: line });
-        else {
-            // Where it broke stands only here.
-            write.error(...args);
-            failed({ key, reason: line });
-        }
+        else once({ key, reason: line }, args);
         return true;
     };
     return { takes, look, failed };

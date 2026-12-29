@@ -109,6 +109,7 @@ describeDatabase("a server whose database goes away", () => {
     const open = new Set<Socket>();
     let isUp = true;
     let isRecovering = false;
+    let isWatchRefused = false;
     let stored = 0;
     /** Takes a backup and never says so. */
     const store = Bun.serve({
@@ -145,7 +146,13 @@ describeDatabase("a server whose database goes away", () => {
                 other.destroy();
             });
         }
-        from.pipe(there).pipe(from);
+        there.pipe(from);
+        // The first message of a session has its name.
+        from.once("data", (first) => {
+            if (isWatchRefused && first.includes("wakebird-watch")) return void from.destroy();
+            there.write(first);
+            from.pipe(there);
+        });
     });
     const cut = () => {
         isUp = false;
@@ -363,6 +370,42 @@ describeDatabase("a server whose database goes away", () => {
         },
         60_000,
     );
+
+    it("answers on when only the watch cannot open a session", async () => {
+        const from = server.log().length;
+        try {
+            isWatchRefused = true;
+            const ended = await query(
+                (sql) => sql`select pg_terminate_backend(pid) from pg_stat_activity
+                    where datname = current_database() and application_name = 'wakebird-watch'`,
+            );
+            expect(ended).toHaveLength(1);
+            for (let i = 0; i < 20; i++) {
+                expect((await ask("/api/uptime/overview", { cookie })).status).toBe(200);
+                await Bun.sleep(250);
+            }
+            expect(server.log().slice(from)).not.toContain("Cannot reach the database");
+        } finally {
+            isWatchRefused = false;
+        }
+    }, 30_000);
+
+    it("writes what fails in a loop of Brick once, with its query", async () => {
+        const from = server.log().length;
+        const rename = (now: string, then: string) =>
+            query((sql) => sql.unsafe(`alter table brick_outbox rename column ${now} to ${then}`));
+        try {
+            await rename("last_error", "last_errors");
+            await Bun.sleep(4000);
+        } finally {
+            await rename("last_errors", "last_error");
+        }
+        const said = server.log().slice(from);
+        expect(said.match(/\[Brick events\]/g)).toHaveLength(1);
+        expect(said).toContain('from \\"brick_outbox\\"');
+        expect(said).not.toContain("Cannot reach the database");
+        await isChecked();
+    }, 60_000);
 
     it("waits for a table that is locked, with a dashboard open", async () => {
         const from = server.log().length;
