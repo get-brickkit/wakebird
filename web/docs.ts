@@ -1207,7 +1207,7 @@ If you keep your own compose file, see "Your own compose file" in the [Docker gu
 
 While Wakebird cannot reach Postgres, nothing is checked and no alert is sent. The log says so once, then every 10 minutes, and once more when the database is back. API calls, pushes and MCP answer HTTP 503, and the page says what is wrong. Nobody is signed out. All of it goes on by itself.
 
-Nobody could reach Wakebird during the outage, so the silence of push monitors and check locations counts from its end.
+Nobody could reach Wakebird during the outage, so the silence of check locations counts from its end. That of push monitors does too when the outage lasted more than 30 seconds. After a shorter one, a push that was missed can still raise an alert.
 
 The health check at \`/_health\` says that the server runs and answers. **It does not cover the database**, so the container stays healthy during such an outage. That is on purpose: a restart does not bring the database back, and some platforms restart an unhealthy container again and again. To hear of an outage, monitor \`/api/v1/monitors\` from somewhere else, with an API key: it answers 503 while the database is away.
 

@@ -80,7 +80,8 @@ in, and goes on by itself. API calls answer HTTP 503 instead of 401.
 - **Nothing is checked and no alert is sent while the database is away.** That was so before.
 - **No false alarm after it.** Your cron jobs and check locations could not reach Wakebird either, so their silence
   counts from the end of the outage. Before, a healthy location was reported offline, and a push monitor went down and
-  up. The same goes for push monitors after the server itself was off for more than 30 seconds.
+  up. For push monitors this needs more than 30 seconds without the database or the server: after a quick restart, a
+  job that is silent must not get more time.
 - **The container still reports healthy,** because a restart would not bring the database back. The
   [docs](https://wakebird.dev/docs/configuration) say what the health check covers and how to watch the rest.
 
