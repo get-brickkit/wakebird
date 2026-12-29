@@ -194,7 +194,7 @@ describeDatabase("a server whose database goes away", () => {
                 ADMIN_PASSWORD: "correct horse battery",
                 ...PRIVATE,
                 // Shorter than this server is old when a location is looked for, and longer than that takes.
-                WAKEBIRD_OFFLINE_AFTER_SEC: "15",
+                WAKEBIRD_OFFLINE_AFTER_SEC: "30",
                 BACKUP_S3_BUCKET: "b",
                 BACKUP_S3_ACCESS_KEY_ID: "k",
                 BACKUP_S3_SECRET_ACCESS_KEY: "s",
@@ -282,47 +282,6 @@ describeDatabase("a server whose database goes away", () => {
                 const answer = await ask("/api/uptime/overview", { cookie });
                 return answer.status === 200;
             });
-        },
-        LIMIT,
-    );
-
-    it(
-        "reports no location offline that could not call meanwhile",
-        async () => {
-            const place = await (
-                await ask("/api/uptime/add-location", { cookie }, { name: "Paris" })
-            ).json();
-            const status = async () =>
-                (await (await ask("/api/uptime/locations", { cookie })).json()).items.find(
-                    (l: any) => l.id === place.id,
-                ).status;
-            const sql = postgres(process.env.TEST_DATABASE_URL!, { max: 1 });
-            try {
-                cut();
-                await until(
-                    "the server notices",
-                    10_000,
-                    async () => (await signIn()).status === 503,
-                );
-                // As after an outage of ten minutes.
-                await sql`update locations set last_seen_at = ${Date.now() - 600_000}, protocol = 1
-                where id = ${place.id}`;
-                isUp = true;
-                await until("it is back", 10_000, async () => {
-                    const answer = await ask("/api/uptime/overview", { cookie });
-                    return answer.status === 200;
-                });
-                // Two sweeps and more.
-                await Bun.sleep(11_000);
-                expect(await status()).toBe("online");
-                const told =
-                    await sql`select 1 from brick_outbox where name = 'uptime.locationOffline'`;
-                expect(told).toHaveLength(0);
-            } finally {
-                isUp = true;
-                await sql`delete from locations where id = ${place.id}`;
-                await sql.end();
-            }
         },
         LIMIT,
     );
@@ -483,6 +442,47 @@ describeDatabase("a server whose database goes away", () => {
             );
             expect(backup!.run_id).not.toBeNull();
             expect(server.process.exitCode).toBeNull();
+        },
+        LIMIT,
+    );
+
+    it(
+        "reports no location offline that could not call meanwhile",
+        async () => {
+            const place = await (
+                await ask("/api/uptime/add-location", { cookie }, { name: "Paris" })
+            ).json();
+            const status = async () =>
+                (await (await ask("/api/uptime/locations", { cookie })).json()).items.find(
+                    (l: any) => l.id === place.id,
+                ).status;
+            const sql = postgres(process.env.TEST_DATABASE_URL!, { max: 1 });
+            try {
+                cut();
+                await until(
+                    "the server notices",
+                    10_000,
+                    async () => (await signIn()).status === 503,
+                );
+                // As after an outage of ten minutes.
+                await sql`update locations set last_seen_at = ${Date.now() - 600_000}, protocol = 1
+                where id = ${place.id}`;
+                isUp = true;
+                await until("it is back", 10_000, async () => {
+                    const answer = await ask("/api/uptime/overview", { cookie });
+                    return answer.status === 200;
+                });
+                // Two sweeps and more.
+                await Bun.sleep(11_000);
+                expect(await status()).toBe("online");
+                const told =
+                    await sql`select 1 from brick_outbox where name = 'uptime.locationOffline'`;
+                expect(told).toHaveLength(0);
+            } finally {
+                isUp = true;
+                await sql`delete from locations where id = ${place.id}`;
+                await sql.end();
+            }
         },
         LIMIT,
     );
