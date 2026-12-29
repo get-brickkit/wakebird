@@ -134,8 +134,8 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
+      # Not only backup*.test.ts makes backups, and the pg_dump 16 of the runner refuses this server.
       - name: Install the Postgres 17 client
-        if: ${{ contains(env.FILES, 'backup') }}
         run: |
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install -y --no-install-recommends postgresql-client-17
