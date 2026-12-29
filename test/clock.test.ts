@@ -172,6 +172,28 @@ describeDatabase("monitors after a clock that was ahead", () => {
         }
     });
 
+    it("are down for a push that did not come, also while the sweep of the locations keeps failing", async () => {
+        const { x, row, set } = await start({ type: "push", url: "", retries: 0 });
+        const old = new Date(Date.now() - 600_000);
+        await set({ lastCheckedAt: old.getTime(), state: "up" });
+        const slot = {
+            spec: "",
+            slot: old,
+            nextAt: old,
+            attempts: 0,
+            trigger: "schedule",
+            runs: [],
+        };
+        await x.db.insert(schedules).values([
+            { ...slot, name: "location-sweep", lastSuccessAt: old },
+            { ...slot, name: "check-due", lastSuccessAt: new Date() },
+        ]);
+        hearPushesFrom(0);
+        await x.sweep();
+        await x.checkDue();
+        expect((await row()).state).toBe("down");
+    });
+
     it("have no location that is offline because nobody swept", async () => {
         const { x, a } = await start();
         const place = await a.call("/api/uptime/add-location", { name: "Paris" });

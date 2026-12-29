@@ -29,7 +29,11 @@ export const lookBack = async (db: any, sweep: "check-due" | "location-sweep") =
         .select({ at: schedules.lastSuccessAt })
         .from(schedules)
         .where(eq(schedules.name, sweep));
-    if (last?.at && Date.now() - last.at.getTime() > AWAY_MS) hearAgain();
+    if (last?.at && Date.now() - last.at.getTime() > AWAY_MS) {
+        // Each for its own: one sweep that keeps failing must not hide the silence that the other looks for.
+        if (sweep === "check-due") pushesFrom = Date.now();
+        else locationsFrom = Date.now();
+    }
 };
 
 // A start or a return by a clock that was ahead is no later than now.
