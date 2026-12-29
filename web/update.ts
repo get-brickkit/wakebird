@@ -1144,8 +1144,11 @@ export const update = (model: Model, message: Message): Result =>
                 adminLoaded: true,
                 errors: withError(model, "admin", null),
             }),
-        FailedRequest: ({ scope, error, unauthorized, change, outage }) =>
-            unauthorized
+        FailedRequest: ({ scope, error, unauthorized, change, outage }) => {
+            // Another refusal of the monitors is an answer too, such as to a person without a team.
+            const answered =
+                scope === "overview" ? { ...model, errors: withError(model, OUTAGE, null) } : model;
+            return unauthorized
                 ? sessionEnded(model, change === true)
                 : outage &&
                     (LOADS.has(scope) || (scope === "form:setup" && model.setupLink === "checking"))
@@ -1165,11 +1168,12 @@ export const update = (model: Model, message: Message): Result =>
                             errors:
                                 scope === "instance" && model.errors[OUTAGE] !== undefined
                                     ? model.errors
-                                    : withError(model, scope, error),
+                                    : withError(answered, scope, error),
                         },
                         // The form may be refused for a change someone else made: opened again, it shows that.
                         commands: scope === "form:settings" ? [LoadMonitors()] : [],
-                    },
+                    };
+        },
 
         ClickedCheck: ({ id }) => ({
             model: {

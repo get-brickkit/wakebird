@@ -5,7 +5,7 @@ import { checks, locations, monitorAlerts, monitors, outbox, schedules } from ".
 import { makeClockJump } from "../src/clock-jump";
 import { PROTOCOL } from "../src/protocol";
 import { isStranded } from "../src/schedule-clock";
-import { hearAgain, hearPushesFrom } from "../src/silence";
+import { hearAgain, hearPushesFrom, hearsPushesFrom } from "../src/silence";
 import { describeDatabase, prepareDatabase } from "./db";
 import { open } from "./helpers";
 import { BUN, freePort, run, until, untilItAnswers, type Child } from "./locations-system";
@@ -135,7 +135,10 @@ describeDatabase("monitors after a clock that was ahead", () => {
         const old = { lastCheckedAt: Date.now() - 600_000, state: "up" as const };
         await set(old);
         try {
-            hearAgain();
+            // A database that only restarted takes no time from a job that runs once a day.
+            hearAgain(5_000);
+            expect(hearsPushesFrom()).toBe(0);
+            hearAgain(600_000);
             expect(await x.checkDue()).toBe(0);
             expect((await row()).state).toBe("up");
             // Its silence counts from then.
@@ -213,7 +216,7 @@ describeDatabase("monitors after a clock that was ahead", () => {
         const told = async () => (await x.rows(outbox)).length;
         try {
             // Long after the start, and right after an outage that the watch has not seen the end of.
-            hearAgain(Date.now() - 600_000);
+            hearAgain(600_000, Date.now() - 600_000);
             await x.sweep(Date.now() + 50_000);
             expect(await told()).toBe(0);
             await x.db.update(schedules).set({ lastSuccessAt: new Date() });

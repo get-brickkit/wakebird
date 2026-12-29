@@ -90,6 +90,11 @@ describe("the page while the server cannot reach its database", () => {
         const over = update(model, Message.LoadedMonitors({ monitors: [] }));
         expect(over.model.errors[OUTAGE]).toBeUndefined();
         expect(asks(over)).toContain("LoadAdmin");
+        const noTeam = update(
+            model,
+            Message.FailedRequest({ scope: "overview", error: "No team", unauthorized: false }),
+        ).model;
+        expect(noTeam.errors[OUTAGE]).toBeUndefined();
     });
 });
 
@@ -185,6 +190,8 @@ describeDatabase("a server whose database goes away", () => {
                 ADMIN_EMAIL: "owner@example.com",
                 ADMIN_PASSWORD: "correct horse battery",
                 ...PRIVATE,
+                // Shorter than this server is old when a location is looked for, and longer than that takes.
+                WAKEBIRD_OFFLINE_AFTER_SEC: "15",
                 BACKUP_S3_BUCKET: "b",
                 BACKUP_S3_ACCESS_KEY_ID: "k",
                 BACKUP_S3_SECRET_ACCESS_KEY: "s",
@@ -300,6 +307,7 @@ describeDatabase("a server whose database goes away", () => {
             expect(told).toHaveLength(0);
         } finally {
             isUp = true;
+            await sql`delete from locations where id = ${place.id}`;
             await sql.end();
         }
     }, 50_000);
@@ -445,6 +453,46 @@ describeDatabase("a server whose database goes away", () => {
         },
         60_000,
     );
+
+    it("has no line for each check that was running when the database went", async () => {
+        let asked = 0;
+        const site = Bun.serve({
+            port: 0,
+            fetch: async () => {
+                asked++;
+                await Bun.sleep(1500);
+                return new Response("ok");
+            },
+        });
+        const names = ["one", "two", "three"];
+        try {
+            for (const name of names)
+                await ask("/api/uptime/monitor", { cookie }, { name, url: site.url.href });
+            await until("all are asked at once", 20_000, async () => {
+                asked = 0;
+                await query(
+                    (sql) =>
+                        sql`update monitors set last_checked_at = 1 where name in ${sql(names)}`,
+                );
+                await Bun.sleep(1000);
+                return asked === 3;
+            });
+            const from = server.log().length;
+            cut();
+            await Bun.sleep(3000);
+            expect(server.log().slice(from).trim().split("\n")).toEqual([
+                expect.stringContaining("Cannot reach the database"),
+            ]);
+        } finally {
+            isUp = true;
+            await query((sql) => sql`delete from monitors where name in ${sql(names)}`);
+            await site.stop(true);
+        }
+        await until("it is back", 10_000, async () => {
+            const answer = await ask("/api/uptime/overview", { cookie });
+            return answer.status === 200;
+        });
+    }, 50_000);
 
     it("does not warn about the visitor's address, and limits sign-in by it", async () => {
         expect(server.log()).not.toContain("client IP");

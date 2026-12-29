@@ -68,8 +68,8 @@ export const watchDatabase = <R>(
 ) => {
     const answers = () => {
         if (since === null) return;
+        hearAgain(Date.now() - since);
         since = null;
-        hearAgain();
     };
     const session = Effect.gen(function* () {
         const connection = yield* PgConnection.make({

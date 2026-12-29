@@ -155,7 +155,7 @@ describeDatabase("what the driver says", () => {
         await x.db.execute(sql`create trigger no_events before insert on brick_outbox
             for each row execute function no_events()`);
         try {
-            hearAgain(Date.now() - 600_000);
+            hearAgain(600_000, Date.now() - 600_000);
             const exit = await Effect.runPromise(
                 Effect.exit(Effect.tryPromise({ try: () => x.sweep(), catch: (error) => error })),
             );

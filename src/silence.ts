@@ -8,21 +8,23 @@ import { schedules } from "./services/uptime/tables/schedules.table";
 let locationsFrom = Date.now();
 let pushesFrom = 0;
 
-/** The database is back. */
-export const hearAgain = (now = Date.now()) => {
+/**
+ * Shorter than this, nobody was away: a sweep comes every 5 seconds, on one server or another, and a restart takes
+ * seconds. No push monitor has a shorter interval. A job that runs once a day would get another day each time.
+ */
+const AWAY_MS = 30_000;
+
+/** The database is back. A location calls every 2 seconds, so it loses nothing by any outage. */
+export const hearAgain = (awayMs: number, now = Date.now()) => {
     locationsFrom = now;
-    pushesFrom = now;
+    if (awayMs > AWAY_MS) pushesFrom = now;
 };
 
 /** For the tests, which share a process. */
 export const hearPushesFrom = (from: number) => void (pushesFrom = from);
 
-/** A sweep comes every 5 seconds, on one server or another, and a restart takes seconds. */
-const AWAY_MS = 30_000;
-
 /**
- * Asked at the start of a sweep: whether none has ended for a while, because the database or every server was away. A
- * quick restart does not count, or a job that runs once a day would get another day each time.
+ * Asked at the start of a sweep: whether none has ended for a while, because the database or every server was away.
  */
 export const lookBack = async (db: any, sweep: "check-due" | "location-sweep") => {
     const [last]: { at: Date | null }[] = await db
