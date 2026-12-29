@@ -208,6 +208,7 @@ export const Message = defineMessageUnion({
         error: Schema.String,
         unauthorized: Schema.Boolean,
         change: Schema.optional(Schema.Boolean),
+        outage: Schema.optional(Schema.Boolean),
     },
 
     ClickedCheck: { id: Schema.String },
@@ -284,6 +285,9 @@ export const Message = defineMessageUnion({
     GotSearch: { message: SearchMessage },
 });
 export type Message = typeof Message.Type;
+
+/** In `errors`: the server cannot reach its database. */
+export const OUTAGE = "outage";
 
 export const isAdmin = (model: Model) =>
     model.workspace?.role === "owner" || model.workspace?.role === "admin";

@@ -136,8 +136,10 @@ export async function databaseTls(address: string, env: Env = process.env): Prom
     };
 }
 
-/** The error of Postgres itself, whose `code` callers read. */
-const postgresError = Effect.mapError((error: any) => error?.reason?.cause ?? error);
+/** The error of Postgres itself, whose `code` callers read. A lost connection stays known as one. */
+const postgresError = Effect.mapError((error: any) =>
+    error?.reason?._tag === "ConnectionError" ? error : (error?.reason?.cause ?? error),
+);
 
 const queriesOn = (
     run: <A>(use: (connection: PgConnection) => Effect.Effect<A, any>) => Promise<A>,
@@ -229,5 +231,7 @@ export const openDatabase = (
                     .pipe(postgresError),
             );
         };
-        return Object.assign(db, { transaction });
+        /** An Effect, so that a time limit ends it. */
+        const ping = pool.use((connection) => connection.query("select 1", []));
+        return Object.assign(db, { transaction, ping });
     });

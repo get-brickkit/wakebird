@@ -1173,8 +1173,13 @@ export const resetPassword = (h: H, model: Model): Html =>
         h.span([], ["Link expired? ", link(h, "/forgot-password", "Ask for a new one")]),
     );
 
-export const loading = (h: H): Html =>
-    h.div([h.Class("site")], [h.main([h.Class("auth"), h.Id("main")], [loader(h, "Loading…")])]);
+export const loading = (h: H, outage?: string): Html =>
+    outage === undefined
+        ? h.div(
+              [h.Class("site")],
+              [h.main([h.Class("auth"), h.Id("main")], [loader(h, "Loading…")])],
+          )
+        : message(h, "Waiting for the database", outage, h.empty);
 
 const message = (h: H, heading: string, text: string, action: Html): Html =>
     h.div(

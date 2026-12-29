@@ -1,9 +1,11 @@
 import * as Brick from "@brickkit/core";
+import { APIError } from "better-auth/api";
 import { asc, eq } from "drizzle-orm";
 import { Config, Effect, Redacted } from "effect";
 import { uptimeEvents } from "../../events";
 import { pickOrg } from "../../logic";
 import { Mailer, Notifier } from "../../notify";
+import { DATABASE_GONE, DatabaseGone, isDatabaseGone } from "../../outage";
 import { databaseTls } from "../../pg";
 import { Probe } from "../../probe";
 import { Actor, mcpCallers } from "./actor";
@@ -109,24 +111,38 @@ export const database = Brick.Database("uptime", {
     },
 });
 
+const gone = (cause: unknown) => {
+    if (!isDatabaseGone()) console.error("[uptime] Could not look up who is signed in:", cause);
+    return new DatabaseGone({ message: DATABASE_GONE });
+};
+
 const Signed = Brick.Middleware({
     provides: Actor,
+    error: [DatabaseGone],
     resolve: function* ({ request }) {
         const named = mcpCallers.get(request);
         if (named) return named;
         const auth = yield* Auth;
         const db = yield* Db;
-        const found = yield* Effect.promise(() =>
-            auth.api.getSession({ headers: request.headers }).catch(() => null),
-        );
+        // Not being able to look is not being signed out: the page would show the sign-in form.
+        const found = yield* Effect.tryPromise({
+            try: () =>
+                auth.api.getSession({ headers: request.headers }).catch((cause) => {
+                    if (cause instanceof APIError && cause.statusCode < 500) return null;
+                    throw cause;
+                }),
+            catch: gone,
+        });
         if (!found) return yield* new Brick.Unauthorized({ message: "Sign in first" });
-        const memberships = yield* Effect.promise((): Promise<{ orgId: string; role: string }[]> =>
-            db
-                .select({ orgId: member.organizationId, role: member.role })
-                .from(member)
-                .where(eq(member.userId, found.user.id))
-                .orderBy(asc(member.createdAt)),
-        );
+        const memberships = yield* Effect.tryPromise({
+            try: (): Promise<{ orgId: string; role: string }[]> =>
+                db
+                    .select({ orgId: member.organizationId, role: member.role })
+                    .from(member)
+                    .where(eq(member.userId, found.user.id))
+                    .orderBy(asc(member.createdAt)),
+            catch: gone,
+        });
         const current = pickOrg(memberships, found.session.activeOrganizationId);
         if (!current) return yield* new Brick.Forbidden({ message: "Join or create a team first" });
         return { user: { id: found.user.id }, org: { id: current.orgId, role: current.role } };

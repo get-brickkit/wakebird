@@ -409,3 +409,13 @@ export const release = (
 
 /** A second after the first try that failed, and twice as long after each one that follows. */
 export const backoff = (attempt: number) => 1000 * 2 ** (attempt - 1);
+
+const MINUTE_MS = 60_000;
+/** After each of the 8 tries of a mail but the last: an hour in all, and most of it in even steps. */
+const MAIL_WAITS_MS = [MINUTE_MS / 6, ...[1, 4, 10, 15, 15, 15].map((n) => n * MINUTE_MS)];
+/**
+ * The same for a mail that may have arrived, because its server hung up or was silent after taking it. More tries would
+ * be more copies, so they are spread over an hour instead.
+ */
+export const mailBackoff = (attempt: number) =>
+    MAIL_WAITS_MS[Math.min(attempt, MAIL_WAITS_MS.length) - 1]!;

@@ -5,6 +5,7 @@ import { isLocated } from "../../../../web/shared/locations";
 import { monitors } from "../resources/monitor/monitors.table";
 import { Actor } from "../actor";
 import { Checks, Db } from "../context";
+import { DATABASE_GONE, DatabaseGone, isDatabaseGone } from "../../../outage";
 import { uptime } from "../uptime.service";
 import { MONITOR_KINDS, type MonitorKind } from "../../../../web/shared/monitor-types";
 
@@ -17,6 +18,12 @@ const NOT_ON_DEMAND: Record<MonitorKind["source"], string | null> = {
 
 const STOPPING = "The server is stopping, so there is no result. Try again soon.";
 
+/** The database can go while the site is asked: then there is a result, and nobody to save it. */
+const unsaved = (error: unknown) =>
+    isDatabaseGone()
+        ? Effect.fail(new DatabaseGone({ message: DATABASE_GONE }))
+        : Effect.die(error);
+
 export const check = uptime.action({
     name: "check",
     description: "Probe a monitor now and record the result",
@@ -27,6 +34,7 @@ export const check = uptime.action({
         latencyMs: Schema.Number,
         error: Schema.NullOr(Schema.String),
     }),
+    errors: [DatabaseGone],
     rateLimit: { per: "actor", max: 30, windowMs: 60_000 },
     execute: function* ({ input }) {
         const db = yield* Db;
@@ -43,7 +51,7 @@ export const check = uptime.action({
         if (refusal) return yield* new Brick.BadRequest({ message: refusal });
         let outcome;
         if (isLocated(found)) {
-            const verdict = yield* checking.rounds.checkNow(found).pipe(Effect.orDie);
+            const verdict = yield* checking.rounds.checkNow(found).pipe(Effect.catch(unsaved));
             if (verdict === "nobody")
                 return yield* new Brick.BadRequest({
                     message: "Nothing can check it: every location of this monitor is offline",
@@ -66,11 +74,8 @@ export const check = uptime.action({
                 });
             outcome = verdict;
         } else {
-            outcome = yield* checking.checkMonitor(found).pipe(Effect.orDie);
-            if (outcome === null)
-                return yield* new Brick.BadRequest({
-                    message: STOPPING,
-                });
+            outcome = yield* checking.checkMonitor(found).pipe(Effect.catch(unsaved));
+            if (outcome === null) return yield* new Brick.BadRequest({ message: STOPPING });
         }
         return {
             ok: outcome.ok,

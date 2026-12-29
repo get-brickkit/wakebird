@@ -1,5 +1,5 @@
 import type { Html } from "foldkit/html";
-import { isAdmin, Message, type Model } from "../model";
+import { isAdmin, Message, OUTAGE, type Model } from "../model";
 import { SETTINGS_TABS, settingsTab, type AppRoute, type SettingsTab } from "../route";
 import { icon, type IconName } from "./icons";
 import { searchButton } from "./search";
@@ -217,7 +217,22 @@ export const shell = (
                             searchButton(h),
                         ],
                     ),
-                    h.main([h.Id("main"), h.Class(`page ${pageClass}`.trim())], content),
+                    h.main(
+                        [h.Id("main"), h.Class(`page ${pageClass}`.trim())],
+                        [
+                            model.errors[OUTAGE] === undefined
+                                ? h.empty
+                                : h.p(
+                                      [h.Class("banner problem"), h.Role("status")],
+                                      [
+                                          model.monitorsLoaded
+                                              ? `${model.errors[OUTAGE]} What you see here is from before.`
+                                              : model.errors[OUTAGE],
+                                      ],
+                                  ),
+                            ...content,
+                        ],
+                    ),
                 ],
             ),
         ],

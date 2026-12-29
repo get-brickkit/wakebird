@@ -309,7 +309,9 @@ Each channel has its own line. One that is slow or broken does not hold up the o
 
 Wakebird tries again until the channel works, for up to an hour. While a channel fails, one alert at a time asks it: after 1 second, then 2, 4 and so on. An alert that the channel has not been sent yet asks within a minute. Alerts that it was sent already ask up to 5 minutes apart, because a service that answers with an error (such as HTTP 403 or 500) or closes the connection may have taken them all the same: one alert can reach such a service about 20 times in the hour. **So when the service works again, an alert can come up to 5 minutes after that.** A service that cannot be reached at all is asked each minute. The other alerts for that channel wait, and all of them go as soon as one gets through. When a service answers that it gets too many messages (HTTP 429), Wakebird waits as long as the service asks, but at most 5 minutes.
 
-An alert is given up when it has waited for an hour since the channel began to fail or to refuse. A restart of Wakebird starts that hour again. That is also so for one alert that fails while others get through: it comes again after 1 second, then 2, 4 and so on, up to 5 minutes apart, and holds up no other monitor. Later alerts about the same monitor, such as "up", wait until it gets through or is given up. Given up after 8 tries are only an alert that the service refuses for its content (HTTP 400, 413 or 422, or a mail server that refuses for good) while others get through, one that it never answers, and one that an Apprise configuration passed on to only some of its services. The mail to the owners about a [location](/docs/locations) without a channel has 8 tries too.
+An alert is given up when it has waited for an hour since the channel began to fail or to refuse. A restart of Wakebird starts that hour again. That is also so for one alert that fails while others get through: it comes again after 1 second, then 2, 4 and so on, up to 5 minutes apart, and holds up no other monitor. Later alerts about the same monitor, such as "up", wait until it gets through or is given up. Given up after 8 tries are only an alert that the service refuses for its content (HTTP 400, 413 or 422, or a mail server that refuses for good) while others get through, one that it never answers, and one that an Apprise configuration passed on to only some of its services. The mail to the owners about a [location](/docs/locations) without a channel has 8 tries too, spread over an hour.
+
+A mail server can take a mail and hang up before it confirms that. Wakebird cannot know whether the mail arrives, so it sends it again, at most 8 times in all: after 10 seconds, then after 1, 4, 10, 15, 15 and 15 minutes. So an outage of most of an hour loses no mail, and nobody gets more than 8 copies. A mail to a subscriber of a status page is not sent again in that case.
 
 A service can take an alert and not answer within 10 seconds, such as a webhook that opens a ticket first. Wakebird cannot know whether it has the alert, so it sends that one again, up to 8 times, and does not hold up the others. For one alert that takes about 4 minutes, and for 100 at once about 8. "Up" comes after the last of these tries, so it can be that much later. **Such a webhook can get the same alert up to 8 times.** Let it answer first and do its work after that, or have it skip an alert that it knows: \`monitor.id\`, \`event\` and \`at\` are the same each time.
 
@@ -1201,9 +1203,21 @@ It finds your install in \`~/wakebird\` (or \`~/uptime-kit\`, from before it was
 
 If you keep your own compose file, see "Your own compose file" in the [Docker guide](/guides/deploy-docker). On a platform, follow the Upgrading part of its guide: [Coolify](/guides/deploy-coolify), [Dokploy](/guides/deploy-dokploy), [Openship](/guides/deploy-openship), [Railway](/guides/deploy-railway) or [Render](/guides/deploy-render).
 
+## When the database is away
+
+While Wakebird cannot reach Postgres, nothing is checked and no alert is sent. The log says so once, then every 10 minutes, and once more when the database is back. API calls, pushes and MCP answer HTTP 503, and the page says what is wrong. Nobody is signed out. All of it goes on by itself.
+
+Nobody could reach Wakebird during the outage, so the silence of check locations counts from its end. That of push monitors does too when the outage lasted more than 30 seconds. A job with an interval of more than an hour gets an hour from then, or its normal time if that is later. After a shorter one, a push that was missed can still raise an alert.
+
+The health check at \`/_health\` says that the server runs and answers. **It does not cover the database**, so the container stays healthy during such an outage. That is on purpose: a restart does not bring the database back, and some platforms restart an unhealthy container again and again. To hear of an outage, monitor \`/api/v1/monitors\` from somewhere else, with an API key: it answers 503 while the database is away.
+
 ## Behind a proxy
 
-Run Wakebird behind a reverse proxy that adds TLS, and forward the client address in \`x-forwarded-for\`: the limits on sign-in and on status page passwords use it. Without it, all visitors share one limit.
+Run Wakebird behind a reverse proxy that adds TLS, and forward the client address in \`x-forwarded-for\`: the limits on sign-in and on status page passwords use it. Without it, all visitors share one limit. All limits count by the same address: the last one in that header, which your proxy added, when the connection comes from a private address, and the address of the connection otherwise.
+
+With two proxies, the inner one must pass on the visitor's address as the last one in the header. If it adds the address of the outer proxy instead, all visitors of that proxy share one limit.
+
+Let only the proxy reach Wakebird's port, because a connection from a private address counts as a proxy, and Docker can make an outside connection look like one. When the proxy runs on the same machine, set \`PORT\` to \`127.0.0.1:8080\` in the install script or in \`.env\`. In a compose file of your own, publish \`127.0.0.1:8080:8080\`.
 
 Pass the original \`Host\` header too (nginx: \`proxy_set_header Host $host;\`). The server knows a [custom domain](/docs/status-pages) by it. Without it, visitors of the domain are sent on to \`/status/<slug>\`, where the page gets its \`Content-Security-Policy\`, and the feed at \`/rss\` does not work.
 

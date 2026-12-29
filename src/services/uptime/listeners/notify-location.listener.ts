@@ -20,8 +20,15 @@ import {
     setOwnerMailPartly,
     type Part,
 } from "../../../last-failure";
-import type { Trouble } from "../../../pace";
-import { backoff, olderNoticeWaits, putBack, tryOf, type Failing } from "../../../waiting-alerts";
+import { SHOW_AFTER_MS, type Trouble } from "../../../pace";
+import {
+    backoff,
+    mailBackoff,
+    olderNoticeWaits,
+    putBack,
+    tryOf,
+    type Failing,
+} from "../../../waiting-alerts";
 import { Db, Pace, Smtp } from "../context";
 import { ownersOf } from "../helpers";
 import { q } from "../shared";
@@ -171,7 +178,7 @@ export const notifyLocation = uptime.listener({
                                 if (failed.length === 0) return;
                                 after = afterFailure(
                                     pace,
-                                    channel.id,
+                                    channel,
                                     { key: row.id, attempts: row.attempts, failing: p.failing },
                                     failed,
                                     went,
@@ -191,6 +198,8 @@ export const notifyLocation = uptime.listener({
             const mailer = yield* Mailer;
             const smtp = yield* Smtp;
             const configured = yield* q(() => smtp.configured());
+            // From its first try: while the server was off, nothing was tried.
+            const waitedMs = p.failing ? (yield* Clock.currentTimeMillis) - p.failing.since : 0;
             const got = (result: Part["result"]) => result === "sent" || result === "skipped";
             let partly = false;
             const keyOf = (owner: { id: string }) => `${delivery.deliveryId}:${owner.id}`;
@@ -226,6 +235,8 @@ export const notifyLocation = uptime.listener({
                         },
                     ),
                 ),
+                // The last try is an hour away.
+                () => (delivery.attempt >= ALERT_ATTEMPTS || waitedMs >= SHOW_AFTER_MS ? "" : null),
             );
             if (partly && parts.some((part) => part.result === "refused"))
                 yield* setOwnerMailPartly(db, location);
@@ -260,8 +271,17 @@ export const notifyLocation = uptime.listener({
         // An address that is refused for good counts as told.
         const again = failed.some((result) => !result.permanent);
         if (!channel) {
-            if (again) return yield* Effect.fail(new NotifyFailed({ reason }));
-            return;
+            if (!again) return;
+            // After the last try Brick gives it up.
+            if (delivery.attempt >= ALERT_ATTEMPTS)
+                return yield* Effect.fail(new NotifyFailed({ reason }));
+            const at = (yield* Clock.currentTimeMillis) + mailBackoff(delivery.attempt);
+            const failing = p.failing ?? { since: yield* Clock.currentTimeMillis, times: 1 };
+            yield* putBack(db, row, { at, counts: true, reason, set: { failing } });
+            yield* Effect.logError(
+                `[uptime] Mail about a location not sent (attempt ${delivery.attempt}): ${reason}`,
+            );
+            return yield* Effect.interrupt;
         }
         if (again) {
             const at = Math.max(

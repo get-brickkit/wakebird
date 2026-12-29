@@ -7,8 +7,10 @@ import { Effect } from "effect";
 import { MAX_WEBHOOK_BYTES, parseWebhook } from "./alertmanager";
 import { errorResponse } from "./api";
 import { agentsSignIn, NO_AGENT_SIGN_IN } from "./auth";
+import { withVisitor } from "./client-ip";
 import { badgeContent, badgeSvg, type BadgeKind } from "./badges";
 import { cut, DAY_MS, storable } from "./logic";
+import { isDatabaseGone } from "./outage";
 import { appPolicy, pagePolicy, type AppDocument, type PageImages } from "./page-policy";
 import { pageLink, rssFeed } from "./pages";
 import { SYNC_PATH } from "./protocol";
@@ -58,6 +60,7 @@ function staticHandler(dir: string, pageAt: (request: Request) => Promise<PageAt
         ].join("");
         const html = await Bun.file(document).text();
         return new Response(html.replace("</head>", `${head}</head>`), {
+            status: found === "unknown" && isDatabaseGone() ? 503 : 200,
             headers: {
                 "content-type": "text/html; charset=utf-8",
                 "cache-control": "no-cache",
@@ -114,7 +117,7 @@ export function mountEndpoints(app: Brick.App, options: { staticDir?: string } =
         Effect.gen(function* () {
             const auth = yield* Auth;
             return yield* Effect.promise(() =>
-                withProviderLimit(request, async (r) => auth.handler(r)),
+                withProviderLimit(withVisitor(request), async (r) => auth.handler(r)),
             );
         }),
     );
@@ -128,7 +131,7 @@ export function mountEndpoints(app: Brick.App, options: { staticDir?: string } =
             )
                 return errorResponse(404, "not_found", NO_AGENT_SIGN_IN);
             const auth = yield* Auth;
-            return yield* Effect.promise(async () => auth.handler(request));
+            return yield* Effect.promise(async () => auth.handler(withVisitor(request)));
         }),
     );
 
@@ -210,7 +213,8 @@ export function mountEndpoints(app: Brick.App, options: { staticDir?: string } =
             if (!found) return reply(404, { ok: false, error: "no such monitor" });
             if (found.paused) return reply(200, { ok: true, paused: true });
             const now = Date.now();
-            if (now - (pushedAt.get(token) ?? 0) < 1000)
+            // Not one from before the clock was set back.
+            if (Math.abs(now - (pushedAt.get(token) ?? 0)) < 1000)
                 return reply(429, { ok: false, error: "one push a second" });
             pushedAt.set(token, now);
             const down = url.searchParams.get("status") === "down";
@@ -257,7 +261,8 @@ export function mountEndpoints(app: Brick.App, options: { staticDir?: string } =
             if (!found) return reply(404, { ok: false, error: "no such monitor" });
             const now = Date.now();
             const seen = calls.get(token);
-            const window = seen && now - seen.from < 60_000 ? seen : { from: now, count: 0 };
+            const window =
+                seen && Math.abs(now - seen.from) < 60_000 ? seen : { from: now, count: 0 };
             calls.set(token, window);
             // Many groups can notify at once, so the limit is for a burst, not for a steady beat.
             if (++window.count > CALLS_PER_MINUTE)
@@ -297,6 +302,9 @@ export function mountEndpoints(app: Brick.App, options: { staticDir?: string } =
             const parts = new URL(request.url).pathname.split("/").filter(Boolean);
             const host = hostOf(request);
             const isStatus = parts[0] === "status" && parts.length === 2;
+            // The page still loads, says so and asks again. Then it knows where a custom domain leads.
+            if (isDatabaseGone() && (isStatus || (parts.length === 0 && host !== appHost)))
+                return isStatus ? "unknown" : "hidden domain";
             const where = isStatus
                 ? eq(statusPages.slug, parts[1]!)
                 : parts.length === 0 &&

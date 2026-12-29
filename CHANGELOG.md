@@ -42,6 +42,54 @@ connection, so nobody takes its work away.
 - **A mail to a subscriber that was being sent at the kill** still waits for up to 30 minutes. It may have arrived, and
   two mails are worse than a late one. That is at most four mails for each server.
 
+### 📮 "Did you get my letter?" Eight times, politely
+
+A mail server took your alert, hung up before it said thanks, and did so for longer than two minutes. Wakebird asked
+again 8 times in those two minutes and then gave up. If none of the mails had made it, nobody ever told you.
+
+Now the same 8 tries take an hour: after 10 seconds, then after 1, 4, 10, 15, 15 and 15 minutes. An outage of most of an
+hour loses no mail, and you still get at most 8 copies. The mail to the owners about a silent location has the same 8
+tries, also when its mail server cannot be reached at all.
+
+- **Such a mail can come up to 15 minutes after the mail server is well again,** and "up" waits for its "down".
+- **Mails to the subscribers of a status page** are still not sent again when the mail server hangs up like this.
+
+### 🕰️ Back from the future
+
+The clock of your server was two days ahead for a while, and then somebody put it right. Your monitors had already been
+checked on Thursday, so they waited for Thursday. Nothing was checked, and nothing said so.
+
+Now a last check that lies in the future counts as none: checks go on within 20 seconds or so, repeated alerts too, and
+the log says what happened. A push monitor gets a whole interval to call before it counts as silent. Clocks of
+two servers that differ change nothing: Wakebird looks for such times only after its start, when its own
+clock jumped back, and once an hour.
+
+- **An alert that was waiting to be sent again at that moment** still waits for its time in the future.
+- **A location that went silent while the clock was wrong** is reported as offline only when that time has come.
+- **Checks from the wrong time stay in the charts** and in the history until they are a week old.
+
+### 🐘 The elephant left the room, and the log wrote a novel about it
+
+Postgres was away for two minutes, and Wakebird wrote 10,800 lines about it. The page meanwhile showed the sign-in form,
+as if it had forgotten you.
+
+Now the log has one line when the database goes, one when it is back, and one every 10 minutes in between. In our test
+of 10 seconds that was 1 line instead of 924. The page says that the server cannot reach its database, keeps you signed
+in, and goes on by itself. API calls answer HTTP 503 instead of 401.
+
+- **Nothing is checked and no alert is sent while the database is away.** That was so before.
+- **No false alarm after it.** Your cron jobs and check locations could not reach Wakebird either, so their silence
+  counts from the end of the outage. Before, a healthy location was reported offline, and a push monitor went down and
+  up. For push monitors this needs more than 30 seconds without the database or the server: after a quick restart, a
+  job that is silent must not get more time. A job with an interval of more than an hour gets an hour at most.
+- **The container still reports healthy,** because a restart would not bring the database back. The
+  [docs](https://wakebird.dev/docs/configuration) say what the health check covers and how to watch the rest.
+
+### 🪪 A warning about nothing
+
+Without a proxy in front, the log warned about the client IP and named a setting that Wakebird does not have. Nothing was
+wrong with your install, so the warning is gone.
+
 ### Before you upgrade
 
 Nothing to prepare, and nothing changes in the database. Update your locations after the server. This first stop is

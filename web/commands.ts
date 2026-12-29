@@ -48,8 +48,23 @@ export function describe(cause: unknown): { error: string; unauthorized: boolean
     return { error: e instanceof Error ? e.message : String(e), unauthorized };
 }
 
+/** The server is there, and its database is not: that ends by itself. */
+const isOutage = (cause: unknown) => {
+    const e = ((cause as { cause?: unknown })?.cause ?? cause) as {
+        status?: number;
+        code?: string;
+    };
+    return e?.status === 503 && e.code === "SERVICE_UNAVAILABLE";
+};
+
 const failed = (scope: string) => (cause: unknown) =>
-    Effect.succeed(Message.FailedRequest({ scope, ...describe(cause) }));
+    Effect.succeed(
+        Message.FailedRequest({
+            scope,
+            ...describe(cause),
+            ...(isOutage(cause) ? { outage: true } : {}),
+        }),
+    );
 
 /** For a request that changes something: a person whose session ended is told that it was not saved. */
 const failedChange = (scope: string) => (cause: unknown) =>

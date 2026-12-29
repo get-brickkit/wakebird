@@ -24,6 +24,7 @@ import {
     locationChecks,
     locations,
     monitors,
+    outbox,
 } from "../src/schema";
 import { isRefusedAddress } from "../src/ssrf";
 import { countVotes, decide, type Votes } from "../src/votes";
@@ -1841,6 +1842,38 @@ suite("a location that stops calling", () => {
             await silence();
             expect(await failure()).toBeNull();
         }
+    });
+
+    it("shows a mail that failed for 2 minutes, long before its last try", async () => {
+        const { x, fra, failure } = await mailing(() => no(), { dispatch: { timer: false } });
+        await fra.call();
+        await x.sweep(later());
+        await x.app.events!.drain();
+        expect(await failure()).toBeNull();
+        await x.db.update(outbox).set({
+            payload: sql`${outbox.payload} || ${JSON.stringify({ failing: { since: Date.now() - 130_000, times: 1 } })}::jsonb`,
+        });
+        await x.next();
+        expect(await failure()).toMatchObject({ reason: "refused" });
+    });
+
+    it("spreads the 8 tries of the owners' mail over an hour", async () => {
+        const waits: number[] = [];
+        const { x, fra, box } = await mailing(() => no(), { dispatch: { timer: false } });
+        await fra.call();
+        await x.sweep(later());
+        await x.app.events!.drain();
+        for (let i = 0; i < 20; i++) {
+            const [row] = (await x.rows(outbox)) as (typeof outbox.$inferSelect)[];
+            if (row!.status !== "pending") break;
+            waits.push(Math.round((row!.availableAt.getTime() - Date.now()) / 1000));
+            await x.next();
+        }
+        expect(box.tries).toBe(8);
+        const expected = [10, 60, 240, 600, 900, 900, 900];
+        expect(waits).toHaveLength(expected.length);
+        for (const [i, wait] of waits.entries())
+            expect(Math.abs(wait - expected[i]!)).toBeLessThan(6);
     });
 
     it("shows no failure for a hiccup that a retry repaired", async () => {

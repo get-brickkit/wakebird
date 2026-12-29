@@ -499,11 +499,25 @@ describe("an alert that failed before a restart", () => {
         const { pace, people } = paced();
         const failed = [new NotifyFailed({ reason: "boom", told: "no" })];
         const before = { key: "a", attempts: 2, failing: { since: NOW - 60_000, times: 1 } };
-        const { set } = afterFailure(pace, "c", before, failed, "unsent", NOW);
+        const { set } = afterFailure(
+            pace,
+            { id: "c", kind: "webhook" },
+            before,
+            failed,
+            "unsent",
+            NOW,
+        );
         expect(set).toEqual({ failing: { since: NOW, times: 1 } });
         people();
         pace.done("c", "sent");
-        const later = afterFailure(pace, "c", before, failed, "unsent", NOW);
+        const later = afterFailure(
+            pace,
+            { id: "c", kind: "webhook" },
+            before,
+            failed,
+            "unsent",
+            NOW,
+        );
         expect(later.set).toEqual({
             alone: true,
             failing: { since: NOW, times: 2 },
@@ -635,7 +649,11 @@ const storm = async (
                 name,
                 kind,
                 config:
-                    kind === "pagerduty" ? { routingKey: "k" } : { url: `https://${name}.test/` },
+                    kind === "pagerduty"
+                        ? { routingKey: "k" }
+                        : kind === "email"
+                          ? { email: `${name}@example.com` }
+                          : { url: `https://${name}.test/` },
             })
         ).id;
     const m = await x.addMonitor(a, { retries: 0, channelIds: Object.values(ids) });
@@ -1062,6 +1080,62 @@ describeDatabase("alerts in a storm", () => {
             reason: "timed out after 10s",
         });
     }, 60_000);
+
+    /** Alerts by mail, over a mail server that takes each and hangs up until that minute. */
+    const mailed = async (count: number, until: number) => {
+        const s = await storm({ mail: "email" }, { dispatch: { timer: false } });
+        const from = Date.now();
+        let now = 0;
+        const copies = new Map<string, number>();
+        const minutes: number[] = [];
+        s.services.mail!.answer = (notice) => {
+            const about = notice.monitor?.id ?? notice.many!;
+            copies.set(about, (copies.get(about) ?? 0) + 1);
+            minutes.push(now / 60_000);
+            return now >= until * 60_000
+                ? Effect.void
+                : Effect.fail(
+                      new NotifyFailed({
+                          reason: "the mail server closed the connection",
+                          told: "maybe",
+                      }),
+                  );
+        };
+        await s.alert(await s.add(count));
+        for (let i = 0; i < 400; i++) {
+            const rows = (await s.alerts()).filter((row: any) => row.status === "pending");
+            if (rows.length === 0) break;
+            now = Math.max(
+                now,
+                Math.min(...rows.map((row: any) => row.availableAt.getTime())) - from,
+            );
+            await s.next();
+        }
+        return { s, copies, minutes, states: await s.states() };
+    };
+
+    it("spreads the 8 tries of a mail over an hour when its server hangs up after taking it", async () => {
+        const back = await mailed(1, 55);
+        expect(back.s.services.mail!.sent).toHaveLength(1);
+        expect(back.states).toEqual(["delivered 8"]);
+        const lost = await mailed(1, Infinity);
+        expect(lost.states).toEqual(["dead 8"]);
+        expect(lost.copies.get("m1")).toBe(8);
+        expect(lost.minutes.map((minute) => Math.round(minute))).toEqual([
+            0, 0, 1, 5, 15, 30, 45, 60,
+        ]);
+        expect((await lost.s.channel("mail")).lastFailure).toMatchObject({
+            reason: "the mail server closed the connection",
+        });
+    });
+
+    it("sends nobody more than 8 copies of a mail about many monitors", async () => {
+        const { s, copies, states } = await mailed(30, Infinity);
+        expect(states).toEqual(["dead 8"]);
+        expect(copies.size).toBeGreaterThan(1);
+        for (const count of copies.values()) expect(count).toBeLessThan(9);
+        expect(s.services.mail!.sent).toEqual([]);
+    }, 30_000);
 
     it("sends one by one what a service breaks on when it is many", async () => {
         const s = await storm({ chat: "slack" }, { dispatch: { timer: false } });

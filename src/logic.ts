@@ -32,11 +32,20 @@ export function isDue(m: Schedulable, now: number): boolean {
 }
 
 /**
- * A last check over a day ahead of the clock is no check that happened. The sample data writes one: such a monitor is
- * never checked by itself. "Check now" and a push work on it as on any other, and leave the date in place.
+ * How far ahead of the clock a stored time may be: the clocks of two servers differ a little. One further ahead was
+ * written while the clock was wrong, so it says nothing.
  */
-export const isHeld = (m: { lastCheckedAt: number | null }, now: number): boolean =>
-    m.lastCheckedAt !== null && m.lastCheckedAt - now > DAY_MS;
+export const AHEAD_MS = 60_000;
+
+/** What the ids of the sample data begin with. Any other row has a random id, which has no "m" or "o". */
+export const SAMPLE_ID = "demo-";
+
+/**
+ * A monitor of the sample data whose last check is over a day ahead of the clock is never checked by itself. "Check now"
+ * and a push work on it as on any other, and leave the date in place.
+ */
+export const isHeld = (m: { id: string; lastCheckedAt: number | null }, now: number): boolean =>
+    m.id.startsWith(SAMPLE_ID) && m.lastCheckedAt !== null && m.lastCheckedAt - now > DAY_MS;
 
 export function pushOverdue(
     m: { paused: boolean; intervalSec: number; lastCheckedAt: number | null; createdAt: number },

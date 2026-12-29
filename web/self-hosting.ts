@@ -36,7 +36,7 @@ The install script writes these to \`~/wakebird/.env\`. On a platform, set them 
 | \`BACKUP_S3_BUCKET\`, \`BACKUP_S3_ACCESS_KEY_ID\`, \`BACKUP_S3_SECRET_ACCESS_KEY\`, \`BACKUP_S3_ENDPOINT\` | No | A bucket for a database backup every 6 hours. The endpoint is for R2 or MinIO; leave it out for AWS. |
 | \`BACKUP_ENCRYPTION_KEY\` | No | Encrypts the backups (\`openssl rand -base64 32\`). Keep a copy: without it they cannot be read. |
 | \`BACKUP_KEEP_DAILY\`, \`BACKUP_KEEP_MONTHLY\` | No | How many daily and monthly backups to keep, 30 and 12 by default. |
-| \`PORT\` | No | The port the app is published on, 8080 by default. |
+| \`PORT\` | No | The port the app is published on, 8080 by default. With a proxy on the same machine, use \`127.0.0.1:8080\`, so that only the proxy reaches it. |
 | \`WAKEBIRD_OFFLINE_AFTER_SEC\` | No | How many seconds a location may be silent before it counts as offline, 60 by default. |
 
 ## Check from other places

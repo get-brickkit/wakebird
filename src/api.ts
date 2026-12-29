@@ -2,6 +2,7 @@ import { isLocated } from "../web/shared/locations";
 import { badgeUrls } from "./badges";
 import { asc, eq } from "drizzle-orm";
 import { Effect } from "effect";
+import { DATABASE_GONE, isDatabaseGone } from "./outage";
 import type { Auth } from "./auth";
 import { member } from "./auth-schema";
 import { hasResponseTime, MONITOR_KINDS } from "../web/shared/monitor-types";
@@ -306,6 +307,8 @@ export async function authenticateKey(auth: Auth, key: string): Promise<Caller> 
             "rate_limited",
             "This key is over its rate limit; try again shortly",
         );
+    // Better Auth calls a key invalid that it could not look up.
+    if (isDatabaseGone()) throw new ApiError(503, "database_unavailable", DATABASE_GONE);
     throw new ApiError(401, "unauthorized", "Missing, invalid or expired API key");
 }
 
