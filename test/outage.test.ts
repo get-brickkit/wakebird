@@ -302,7 +302,7 @@ describeDatabase("a server whose database goes away", () => {
             const { id } = await made.json();
             await until("the monitor is checked", SWEEPS_MS, async () => {
                 const { monitors } = await (await ask("/api/uptime/overview", { cookie })).json();
-                return monitors.find((m: any) => m.id === id)?.lastCheckedAt !== null;
+                return monitors.find((m: any) => m.id === id)?.last != null;
             });
         },
         LIMIT,
