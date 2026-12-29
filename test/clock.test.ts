@@ -149,6 +149,61 @@ describeDatabase("monitors after a clock that was ahead", () => {
         }
     });
 
+    it("get an hour at most after an outage, so that a nightly one hides no dead nightly job", async () => {
+        const HOUR = 3_600_000;
+        const { x, row, set } = await start({ type: "push", url: "", intervalSec: 86_400 });
+        await set({ retries: 0, state: "up" });
+        /** Whether it is down so long after the outage, when its last push was so long before that. */
+        const isDown = async (pushedMs: number, afterMs: number) => {
+            const end = Date.now();
+            await set({
+                lastCheckedAt: end - pushedMs,
+                state: "up",
+                failures: 0,
+                failingSince: null,
+            });
+            hearAgain(40_000, end);
+            await x.checkDue(end + afterMs);
+            return (await row()).state === "down";
+        };
+        try {
+            // It fell due during the outage.
+            expect(await isDown(DAY + 20_000, 0)).toBe(false);
+            expect(await isDown(DAY + 20_000, HOUR - 60_000)).toBe(false);
+            expect(await isDown(DAY + 20_000, HOUR + 60_000)).toBe(true);
+            // It is due three hours later, and an hour after the outage is not late.
+            expect(await isDown(DAY - 3 * HOUR, HOUR + 60_000)).toBe(false);
+            expect(await isDown(DAY - 3 * HOUR, 3 * HOUR - 60_000)).toBe(false);
+            expect(await isDown(DAY - 3 * HOUR, 3 * HOUR + 60_000)).toBe(true);
+            // One with a minute gets its minute.
+            await set({ intervalSec: 60 });
+            expect(await isDown(90_000, 60_000)).toBe(false);
+            expect(await isDown(90_000, 75_000)).toBe(true);
+            // The same after a restart: `lookBack` sets the end.
+            await set({
+                intervalSec: 86_400,
+                lastCheckedAt: Date.now() - DAY - 20_000,
+                state: "up",
+            });
+            const at = new Date(Date.now() - 40_000);
+            const slot = {
+                spec: "",
+                slot: at,
+                nextAt: at,
+                attempts: 0,
+                trigger: "schedule",
+                runs: [],
+            };
+            await x.db.insert(schedules).values({ ...slot, name: "check-due", lastSuccessAt: at });
+            hearPushesFrom(0);
+            expect(await x.checkDue()).toBe(0);
+            await x.db.update(schedules).set({ lastSuccessAt: new Date() });
+            expect(await x.checkDue(Date.now() + HOUR + 60_000)).toBe(1);
+        } finally {
+            hearPushesFrom(0);
+        }
+    });
+
     it("are not down for a push that nobody could take while no server ran", async () => {
         for (const [awayMs, isDue] of [
             [600_000, 0],

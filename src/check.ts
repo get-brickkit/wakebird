@@ -37,7 +37,7 @@ import {
 } from "./schema";
 import { makeClockJump } from "./clock-jump";
 import { CHECK_BROKE } from "./trouble-log";
-import { hearsPushesFrom, lookBack } from "./silence";
+import { lookBack, silentSince } from "./silence";
 import { CONFIRM_TTL_MS } from "./subscribers";
 import { reasonOf, type Alert, type Verdict } from "./alertmanager";
 import {
@@ -327,13 +327,7 @@ const isCheckDue = (m: MonitorRow, now: number): boolean => {
         case "page":
             return isDue(m, now);
         case "heartbeat":
-            return pushOverdue(
-                {
-                    ...m,
-                    lastCheckedAt: Math.max(m.lastCheckedAt ?? m.createdAt, hearsPushesFrom()),
-                },
-                now,
-            );
+            return pushOverdue({ ...m, lastCheckedAt: silentSince(m) }, now);
         // Nothing is asked of Alertmanager: what it last said is written down on the usual rhythm. Until it
         // first calls there is nothing to write, and the monitor waits as a new one does.
         case "alerts":

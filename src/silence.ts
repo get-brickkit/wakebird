@@ -10,7 +10,7 @@ let pushesFrom = 0;
 
 /**
  * Shorter than this, nobody was away: a sweep comes every 5 seconds, on one server or another, and a restart takes
- * seconds. No push monitor has a shorter interval. A job that runs once a day would get another day each time.
+ * seconds. No push monitor has a shorter interval, and a longer one would get more time after each restart.
  */
 const AWAY_MS = 30_000;
 
@@ -41,3 +41,18 @@ export const lookBack = async (db: any, sweep: "check-due" | "location-sweep") =
 // A start or a return by a clock that was ahead is no later than now.
 export const hearsLocationsFrom = () => (locationsFrom = Math.min(locationsFrom, Date.now()));
 export const hearsPushesFrom = () => (pushesFrom = Math.min(pushesFrom, Date.now()));
+
+const MOST_GRACE_SEC = 3600;
+/**
+ * Since when a job has been silent. After an outage it gets its interval again, but an hour at most: a server that is off
+ * for a minute every night would never report a nightly job that is dead.
+ */
+export const silentSince = (m: {
+    intervalSec: number;
+    lastCheckedAt: number | null;
+    createdAt: number;
+}) =>
+    Math.max(
+        m.lastCheckedAt ?? m.createdAt,
+        hearsPushesFrom() - Math.max(0, m.intervalSec - MOST_GRACE_SEC) * 1000,
+    );

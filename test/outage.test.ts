@@ -107,6 +107,9 @@ const query = async <A>(ask: (sql: postgres.Sql) => Promise<A>): Promise<A> => {
     }
 };
 
+/** A sweep that the database left in the middle keeps its lease for a minute, and the next one comes after that. */
+const SWEEPS_MS = 90_000;
+
 describeDatabase("a server whose database goes away", () => {
     const children: Child[] = [];
     const port = freePort();
@@ -250,90 +253,106 @@ describeDatabase("a server whose database goes away", () => {
         LIMIT,
     );
 
-    it("answers 503 when the database goes during Check now", async () => {
-        const site = Bun.serve({ port: 0, fetch: () => new Promise<Response>(() => {}) });
-        try {
-            const { id } = await (
-                await ask(
-                    "/api/uptime/monitor",
-                    { cookie },
-                    {
-                        name: "slow",
-                        url: site.url.href,
-                        timeoutMs: 2000,
-                        paused: true,
-                    },
-                )
-            ).json();
-            const checking = ask("/api/uptime/check", { cookie }, { id });
-            await Bun.sleep(700);
-            cut();
-            expect((await checking).status).toBe(503);
-        } finally {
-            isUp = true;
-            await site.stop(true);
-        }
-        await until("it is back", 10_000, async () => {
-            const answer = await ask("/api/uptime/overview", { cookie });
-            return answer.status === 200;
-        });
-    }, 40_000);
-
-    it("reports no location offline that could not call meanwhile", async () => {
-        const place = await (
-            await ask("/api/uptime/add-location", { cookie }, { name: "Paris" })
-        ).json();
-        const status = async () =>
-            (await (await ask("/api/uptime/locations", { cookie })).json()).items.find(
-                (l: any) => l.id === place.id,
-            ).status;
-        const sql = postgres(process.env.TEST_DATABASE_URL!, { max: 1 });
-        try {
-            cut();
-            await until("the server notices", 10_000, async () => (await signIn()).status === 503);
-            // As after an outage of ten minutes.
-            await sql`update locations set last_seen_at = ${Date.now() - 600_000}, protocol = 1
-                where id = ${place.id}`;
-            isUp = true;
+    it(
+        "answers 503 when the database goes during Check now",
+        async () => {
+            const site = Bun.serve({ port: 0, fetch: () => new Promise<Response>(() => {}) });
+            try {
+                const { id } = await (
+                    await ask(
+                        "/api/uptime/monitor",
+                        { cookie },
+                        {
+                            name: "slow",
+                            url: site.url.href,
+                            timeoutMs: 2000,
+                            paused: true,
+                        },
+                    )
+                ).json();
+                const checking = ask("/api/uptime/check", { cookie }, { id });
+                await Bun.sleep(700);
+                cut();
+                expect((await checking).status).toBe(503);
+            } finally {
+                isUp = true;
+                await site.stop(true);
+            }
             await until("it is back", 10_000, async () => {
                 const answer = await ask("/api/uptime/overview", { cookie });
                 return answer.status === 200;
             });
-            // Two sweeps and more.
-            await Bun.sleep(11_000);
-            expect(await status()).toBe("online");
-            const told =
-                await sql`select 1 from brick_outbox where name = 'uptime.locationOffline'`;
-            expect(told).toHaveLength(0);
-        } finally {
-            isUp = true;
-            await sql`delete from locations where id = ${place.id}`;
-            await sql.end();
-        }
-    }, 50_000);
+        },
+        LIMIT,
+    );
 
-    it("does its work again after that", async () => {
-        const made = await ask(
-            "/api/uptime/monitor",
-            { cookie },
-            {
-                name: "job",
-                url: base,
-                type: "http",
-            },
-        );
-        expect(made.status).toBe(200);
-        const { id } = await made.json();
-        await until("the monitor is checked", 30_000, async () => {
-            const { monitors } = await (await ask("/api/uptime/overview", { cookie })).json();
-            return monitors.find((m: any) => m.id === id)?.lastCheckedAt !== null;
-        });
-    }, 40_000);
+    it(
+        "reports no location offline that could not call meanwhile",
+        async () => {
+            const place = await (
+                await ask("/api/uptime/add-location", { cookie }, { name: "Paris" })
+            ).json();
+            const status = async () =>
+                (await (await ask("/api/uptime/locations", { cookie })).json()).items.find(
+                    (l: any) => l.id === place.id,
+                ).status;
+            const sql = postgres(process.env.TEST_DATABASE_URL!, { max: 1 });
+            try {
+                cut();
+                await until(
+                    "the server notices",
+                    10_000,
+                    async () => (await signIn()).status === 503,
+                );
+                // As after an outage of ten minutes.
+                await sql`update locations set last_seen_at = ${Date.now() - 600_000}, protocol = 1
+                where id = ${place.id}`;
+                isUp = true;
+                await until("it is back", 10_000, async () => {
+                    const answer = await ask("/api/uptime/overview", { cookie });
+                    return answer.status === 200;
+                });
+                // Two sweeps and more.
+                await Bun.sleep(11_000);
+                expect(await status()).toBe("online");
+                const told =
+                    await sql`select 1 from brick_outbox where name = 'uptime.locationOffline'`;
+                expect(told).toHaveLength(0);
+            } finally {
+                isUp = true;
+                await sql`delete from locations where id = ${place.id}`;
+                await sql.end();
+            }
+        },
+        LIMIT,
+    );
+
+    it(
+        "does its work again after that",
+        async () => {
+            const made = await ask(
+                "/api/uptime/monitor",
+                { cookie },
+                {
+                    name: "job",
+                    url: base,
+                    type: "http",
+                },
+            );
+            expect(made.status).toBe(200);
+            const { id } = await made.json();
+            await until("the monitor is checked", SWEEPS_MS, async () => {
+                const { monitors } = await (await ask("/api/uptime/overview", { cookie })).json();
+                return monitors.find((m: any) => m.id === id)?.lastCheckedAt !== null;
+            });
+        },
+        LIMIT,
+    );
 
     /** The monitor "job" is made due, and has to be checked. */
     const isChecked = async () => {
         await query((sql) => sql`update monitors set last_checked_at = 1 where name = 'job'`);
-        await until("the monitor is checked", 20_000, () =>
+        await until("the monitor is checked", SWEEPS_MS, () =>
             query(async (sql) => {
                 const [row] =
                     await sql`select last_checked_at as at from monitors where name = 'job'`;
@@ -376,63 +395,77 @@ describeDatabase("a server whose database goes away", () => {
             }
             await isChecked();
         },
-        60_000,
+        LIMIT,
     );
 
-    it("answers on when only the watch cannot open a session", async () => {
-        const from = server.log().length;
-        try {
-            isWatchRefused = true;
-            const ended = await query(
-                (sql) => sql`select pg_terminate_backend(pid) from pg_stat_activity
+    it(
+        "answers on when only the watch cannot open a session",
+        async () => {
+            const from = server.log().length;
+            try {
+                isWatchRefused = true;
+                const ended = await query(
+                    (sql) => sql`select pg_terminate_backend(pid) from pg_stat_activity
                     where datname = current_database() and application_name = 'wakebird-watch'`,
-            );
-            expect(ended).toHaveLength(1);
-            for (let i = 0; i < 20; i++) {
-                expect((await ask("/api/uptime/overview", { cookie })).status).toBe(200);
-                await Bun.sleep(250);
+                );
+                expect(ended).toHaveLength(1);
+                for (let i = 0; i < 20; i++) {
+                    expect((await ask("/api/uptime/overview", { cookie })).status).toBe(200);
+                    await Bun.sleep(250);
+                }
+                expect(server.log().slice(from)).not.toContain("Cannot reach the database");
+            } finally {
+                isWatchRefused = false;
             }
+        },
+        LIMIT,
+    );
+
+    it(
+        "writes what fails in a loop of Brick once, with its query",
+        async () => {
+            const from = server.log().length;
+            const rename = (now: string, then: string) =>
+                query((sql) =>
+                    sql.unsafe(`alter table brick_outbox rename column ${now} to ${then}`),
+                );
+            try {
+                await rename("last_error", "last_errors");
+                await Bun.sleep(4000);
+            } finally {
+                await rename("last_errors", "last_error");
+            }
+            const said = server.log().slice(from);
+            expect(said.match(/\[Brick events\]/g)).toHaveLength(1);
+            expect(said).toContain('from \\"brick_outbox\\"');
+            expect(said).not.toContain("Cannot reach the database");
+            await isChecked();
+        },
+        LIMIT,
+    );
+
+    it(
+        "waits for a table that is locked, with a dashboard open",
+        async () => {
+            const from = server.log().length;
+            const locked = query((sql) =>
+                sql.begin(async (tx) => {
+                    await tx`lock table monitors in access exclusive mode`;
+                    await tx`select pg_sleep(12)`;
+                }),
+            );
+            await Bun.sleep(200);
+            // Bun ends a request that is silent for 10 seconds.
+            const overview = () => ask("/api/uptime/overview", { cookie }).catch(() => null);
+            const asked = Array.from({ length: 12 }, overview);
+            await locked;
+            await Promise.all(asked);
+            expect((await overview())?.status).toBe(200);
             expect(server.log().slice(from)).not.toContain("Cannot reach the database");
-        } finally {
-            isWatchRefused = false;
-        }
-    }, 30_000);
-
-    it("writes what fails in a loop of Brick once, with its query", async () => {
-        const from = server.log().length;
-        const rename = (now: string, then: string) =>
-            query((sql) => sql.unsafe(`alter table brick_outbox rename column ${now} to ${then}`));
-        try {
-            await rename("last_error", "last_errors");
-            await Bun.sleep(4000);
-        } finally {
-            await rename("last_errors", "last_error");
-        }
-        const said = server.log().slice(from);
-        expect(said.match(/\[Brick events\]/g)).toHaveLength(1);
-        expect(said).toContain('from \\"brick_outbox\\"');
-        expect(said).not.toContain("Cannot reach the database");
-        await isChecked();
-    }, 60_000);
-
-    it("waits for a table that is locked, with a dashboard open", async () => {
-        const from = server.log().length;
-        const locked = query((sql) =>
-            sql.begin(async (tx) => {
-                await tx`lock table monitors in access exclusive mode`;
-                await tx`select pg_sleep(12)`;
-            }),
-        );
-        await Bun.sleep(200);
-        // Bun ends a request that is silent for 10 seconds.
-        const overview = () => ask("/api/uptime/overview", { cookie }).catch(() => null);
-        const asked = Array.from({ length: 12 }, overview);
-        await locked;
-        await Promise.all(asked);
-        expect((await overview())?.status).toBe(200);
-        expect(server.log().slice(from)).not.toContain("Cannot reach the database");
-        await isChecked();
-    }, 60_000);
+            await isChecked();
+        },
+        LIMIT,
+    );
 
     it.skipIf(!Bun.which("pg_dump"))(
         "checks on after a blink of the database while a backup is slow",
@@ -440,7 +473,7 @@ describeDatabase("a server whose database goes away", () => {
             await query(
                 (sql) => sql`update brick_schedules set next_at = now() where name = 'backup'`,
             );
-            await until("the backup is on its way", 20_000, async () => stored > 0);
+            await until("the backup is on its way", SWEEPS_MS, async () => stored > 0);
             cut();
             await Bun.sleep(2000);
             isUp = true;
@@ -451,48 +484,64 @@ describeDatabase("a server whose database goes away", () => {
             expect(backup!.run_id).not.toBeNull();
             expect(server.process.exitCode).toBeNull();
         },
-        60_000,
+        LIMIT,
     );
 
-    it("has no line for each check that was running when the database went", async () => {
-        let asked = 0;
-        const site = Bun.serve({
-            port: 0,
-            fetch: async () => {
-                asked++;
-                await Bun.sleep(1500);
-                return new Response("ok");
-            },
-        });
-        const names = ["one", "two", "three"];
-        try {
-            for (const name of names)
-                await ask("/api/uptime/monitor", { cookie }, { name, url: site.url.href });
-            await until("all are asked at once", 20_000, async () => {
-                asked = 0;
-                await query(
-                    (sql) =>
-                        sql`update monitors set last_checked_at = 1 where name in ${sql(names)}`,
-                );
-                await Bun.sleep(1000);
-                return asked === 3;
+    it(
+        "has no line for each check that was running when the database went",
+        async () => {
+            let asked = 0;
+            // Holds every check until all are running, however long the sweep takes to come.
+            const answer = Promise.withResolvers<void>();
+            const site = Bun.serve({
+                port: 0,
+                idleTimeout: 0,
+                fetch: async () => {
+                    asked++;
+                    await answer.promise;
+                    return new Response("ok");
+                },
             });
-            const from = server.log().length;
-            cut();
-            await Bun.sleep(3000);
-            expect(server.log().slice(from).trim().split("\n")).toEqual([
-                expect.stringContaining("Cannot reach the database"),
-            ]);
-        } finally {
-            isUp = true;
-            await query((sql) => sql`delete from monitors where name in ${sql(names)}`);
-            await site.stop(true);
-        }
-        await until("it is back", 10_000, async () => {
-            const answer = await ask("/api/uptime/overview", { cookie });
-            return answer.status === 200;
-        });
-    }, 50_000);
+            const names = ["one", "two", "three"];
+            try {
+                for (const name of names)
+                    await ask(
+                        "/api/uptime/monitor",
+                        { cookie },
+                        {
+                            name,
+                            url: site.url.href,
+                            timeoutMs: 60_000,
+                            paused: true,
+                        },
+                    );
+                // One statement, so that one sweep takes them together.
+                await query(
+                    (sql) => sql`update monitors set paused = false where name in ${sql(names)}`,
+                );
+                await until("all are asked", SWEEPS_MS, async () => asked === 3);
+                const from = server.log().length;
+                cut();
+                await until("the server notices", 10_000, async () =>
+                    server.log().slice(from).includes("Cannot reach the database"),
+                );
+                answer.resolve();
+                // They are answered now, and cannot be saved.
+                await Bun.sleep(3000);
+                expect(server.log().slice(from).trim().split("\n")).toHaveLength(1);
+            } finally {
+                answer.resolve();
+                isUp = true;
+                await query((sql) => sql`delete from monitors where name in ${sql(names)}`);
+                await site.stop(true);
+            }
+            await until("it is back", 20_000, async () => {
+                const overview = await ask("/api/uptime/overview", { cookie });
+                return overview.status === 200;
+            });
+        },
+        LIMIT,
+    );
 
     it("does not warn about the visitor's address, and limits sign-in by it", async () => {
         expect(server.log()).not.toContain("client IP");
@@ -505,14 +554,18 @@ describeDatabase("a server whose database goes away", () => {
         expect(server.log()).not.toContain("client IP");
     });
 
-    it("stops within 9 seconds while the database hangs", async () => {
-        for (const socket of open) {
-            socket.unpipe();
-            socket.pause();
-        }
-        const from = Date.now();
-        server.process.kill("SIGTERM");
-        await server.process.exited;
-        expect(Date.now() - from).toBeLessThan(9_000);
-    }, 30_000);
+    it(
+        "stops within 9 seconds while the database hangs",
+        async () => {
+            for (const socket of open) {
+                socket.unpipe();
+                socket.pause();
+            }
+            const from = Date.now();
+            server.process.kill("SIGTERM");
+            await server.process.exited;
+            expect(Date.now() - from).toBeLessThan(9_000);
+        },
+        LIMIT,
+    );
 });
