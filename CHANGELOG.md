@@ -8,7 +8,21 @@ wakebird.dev/changelog is made from this file, without the unreleased text.
 
 ## Unreleased
 
+## 0.3.1 (2026-12-29)
+
 **Wakebird learned to leave a party: it says goodbye in seconds, and is back before anybody finished the chips.**
+
+### 🔒 Security: the limit on sign-in tries could be avoided
+
+Please update. In versions up to 0.3.0, somebody could get around the limit on password tries at the sign-in, also when
+Wakebird runs behind a proxy. Nobody gets in without the right password, and we know of no case where this was used.
+
+Now this limit counts by the same address as all others: the one your proxy saw.
+
+- **Let only your proxy reach Wakebird's port.** Docker can make an outside connection look like one from your own
+  network, and then Wakebird cannot tell a visitor from a proxy. The
+  [docs](https://wakebird.dev/docs/configuration) say how to set `PORT` for that.
+- **With two proxies,** the inner one has to pass on the visitor's address as the last one in `x-forwarded-for`.
 
 ### 👋 "I just have to wait for this one site"
 
@@ -82,6 +96,8 @@ in, and goes on by itself. API calls answer HTTP 503 instead of 401.
   counts from the end of the outage. Before, a healthy location was reported offline, and a push monitor went down and
   up. For push monitors this needs more than 30 seconds without the database or the server: after a quick restart, a
   job that is silent must not get more time. A job with an interval of more than an hour gets an hour at most.
+- **When the database hangs instead of being gone,** Wakebird needs about 30 seconds to notice. Until then requests fail
+  one by one, an API key can get a 401, and the log has the errors.
 - **The container still reports healthy,** because a restart would not bring the database back. The
   [docs](https://wakebird.dev/docs/configuration) say what the health check covers and how to watch the rest.
 
