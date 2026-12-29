@@ -33,12 +33,11 @@ import {
     monitorAlerts,
     monitors,
     notificationLog,
-    schedules,
     statusSubscribers,
 } from "./schema";
 import { makeClockJump } from "./clock-jump";
 import { CHECK_BROKE } from "./trouble-log";
-import { hearPushesAgain, hearsPushesFrom } from "./silence";
+import { hearsPushesFrom, lookBack } from "./silence";
 import { CONFIRM_TTL_MS } from "./subscribers";
 import { reasonOf, type Alert, type Verdict } from "./alertmanager";
 import {
@@ -346,9 +345,6 @@ const isCheckDue = (m: MonitorRow, now: number): boolean => {
 
 /** "Cannot read the status page" is what Wakebird says of a page. The same words from a job or an alert are quoted. */
 const inTheirWords = (reason: string): string => (isUnreadable(reason) ? `"${reason}"` : reason);
-
-/** A restart takes seconds, and the sweep comes every 5. */
-const AWAY_MS = 30_000;
 
 const AS_REPORTED = ", as last reported. ";
 /** How long an outage is taken to go on after the page that reported it can no longer be read. */
@@ -795,26 +791,12 @@ export function createChecks(deps: {
             );
         });
 
-    /** Once after the start: whether no server was there for a while. Then nobody heard the jobs that pushed. */
-    let looked = false;
-    const lookBack = Effect.gen(function* () {
-        if (looked) return;
-        const [last] = (yield* q(() =>
-            db
-                .select({ at: schedules.lastSuccessAt })
-                .from(schedules)
-                .where(eq(schedules.name, "check-due")),
-        )) as { at: Date | null }[];
-        looked = true;
-        if (last?.at && Date.now() - last.at.getTime() > AWAY_MS) hearPushesAgain();
-    });
-
     const checkDue = (now = Date.now()) =>
         Effect.gen(function* () {
             // Brick goes on with its schedules until the last delivery has ended.
             if (Deferred.isDoneUnsafe(stopping)) return 0;
             yield* forgetFuture(now);
-            yield* lookBack;
+            yield* q(() => lookBack(db, "check-due"));
             const all = (yield* q(() =>
                 db.select().from(monitors).where(eq(monitors.paused, false)),
             )) as MonitorRow[];

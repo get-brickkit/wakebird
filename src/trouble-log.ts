@@ -121,7 +121,10 @@ export function makeTroubleLog(
         if (first !== "[ERROR]" || typeof second !== "string" || !SWEEP.test(second)) return false;
         const text = String(args[2]);
         const [line = ""] = text.split("\n", 1);
-        const key = AWAY.test(text) ? DATABASE : `${second.replace(/\d+/, "")} ${text}`;
+        // The values of a query change each time, such as the time of day.
+        const key = AWAY.test(text)
+            ? DATABASE
+            : `${second.replace(/\d+/, "")} ${text.replace(/^\s*params: .*$/gm, "")}`;
         if (key === DATABASE) failed({ key, reason: /cause: \w*:? ?(.*)/.exec(text)?.[1] ?? line });
         else if (troubles.has(key)) failed({ key, reason: line });
         else {

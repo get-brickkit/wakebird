@@ -28,7 +28,7 @@ import { DAY_MS, isDue, isHeld, retryWait, shorten, storable } from "./logic";
 import { PROTOCOL, Result, SyncRequest, type Job, type SyncResponse } from "./protocol";
 import { organization } from "./auth-schema";
 import { channels, checks, locationChecks, locations, monitors } from "./schema";
-import { hearsLocationsFrom } from "./silence";
+import { hearsLocationsFrom, lookBack } from "./silence";
 import { hashToken } from "./tokens";
 import { countVotes, decide } from "./votes";
 
@@ -719,6 +719,7 @@ export function createRounds<J, E, R>(deps: {
 
     const sweep = (now = Date.now()) =>
         Effect.gen(function* () {
+            yield* q(() => lookBack(db, "location-sweep"));
             yield* closeExpired(now);
             yield* detectOffline(now);
             yield* detectBroken(now);

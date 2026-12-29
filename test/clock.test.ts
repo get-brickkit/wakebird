@@ -1,10 +1,11 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
 import postgres from "postgres";
-import { checks, monitorAlerts, monitors, outbox, schedules } from "../src/schema";
+import { checks, locations, monitorAlerts, monitors, outbox, schedules } from "../src/schema";
 import { makeClockJump } from "../src/clock-jump";
+import { PROTOCOL } from "../src/protocol";
 import { isStranded } from "../src/schedule-clock";
-import { hearAgain, hearPushesAgain } from "../src/silence";
+import { hearAgain, hearPushesFrom } from "../src/silence";
 import { describeDatabase, prepareDatabase } from "./db";
 import { open } from "./helpers";
 import { BUN, freePort, run, until, untilItAnswers, type Child } from "./locations-system";
@@ -141,7 +142,7 @@ describeDatabase("monitors after a clock that was ahead", () => {
             expect(await x.checkDue(Date.now() + 75_000)).toBe(1);
             expect((await row()).state).toBe("down");
         } finally {
-            hearPushesAgain(0);
+            hearPushesFrom(0);
         }
     });
 
@@ -166,8 +167,38 @@ describeDatabase("monitors after a clock that was ahead", () => {
             try {
                 expect([awayMs, await x.checkDue()]).toEqual([awayMs, isDue]);
             } finally {
-                hearPushesAgain(0);
+                hearPushesFrom(0);
             }
+        }
+    });
+
+    it("have no location that is offline because nobody swept", async () => {
+        const { x, a } = await start();
+        const place = await a.call("/api/uptime/add-location", { name: "Paris" });
+        const old = new Date(Date.now() - 600_000);
+        const seen = { lastSeenAt: old.getTime(), protocol: PROTOCOL };
+        await x.db.update(locations).set(seen).where(eq(locations.id, place.id));
+        const slot = {
+            spec: "",
+            slot: old,
+            nextAt: old,
+            attempts: 0,
+            trigger: "schedule",
+            runs: [],
+        };
+        const row = { ...slot, name: "location-sweep", lastSuccessAt: old };
+        await x.db.insert(schedules).values(row);
+        const told = async () => (await x.rows(outbox)).length;
+        try {
+            // Long after the start, and right after an outage that the watch has not seen the end of.
+            hearAgain(Date.now() - 600_000);
+            await x.sweep(Date.now() + 50_000);
+            expect(await told()).toBe(0);
+            await x.db.update(schedules).set({ lastSuccessAt: new Date() });
+            await x.sweep(Date.now() + 61_000);
+            expect(await told()).toBe(1);
+        } finally {
+            hearPushesFrom(0);
         }
     });
 

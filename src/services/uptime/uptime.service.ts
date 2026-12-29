@@ -5,7 +5,7 @@ import { Config, Effect, Redacted } from "effect";
 import { uptimeEvents } from "../../events";
 import { pickOrg } from "../../logic";
 import { Mailer, Notifier } from "../../notify";
-import { DATABASE_GONE, DatabaseGone } from "../../outage";
+import { DATABASE_GONE, DatabaseGone, isDatabaseGone } from "../../outage";
 import { databaseTls } from "../../pg";
 import { Probe } from "../../probe";
 import { Actor, mcpCallers } from "./actor";
@@ -111,7 +111,10 @@ export const database = Brick.Database("uptime", {
     },
 });
 
-const gone = () => new DatabaseGone({ message: DATABASE_GONE });
+const gone = (cause: unknown) => {
+    if (!isDatabaseGone()) console.error("[uptime] Could not look up who is signed in:", cause);
+    return new DatabaseGone({ message: DATABASE_GONE });
+};
 
 const Signed = Brick.Middleware({
     provides: Actor,

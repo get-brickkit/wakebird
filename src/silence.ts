@@ -1,3 +1,6 @@
+import { eq } from "drizzle-orm";
+import { schedules } from "./services/uptime/tables/schedules.table";
+
 /**
  * Since when somebody could reach us. While the server or its database was away, a location that called and a job that
  * pushed were not heard, so their silence before that says nothing.
@@ -11,9 +14,22 @@ export const hearAgain = (now = Date.now()) => {
     pushesFrom = now;
 };
 
-/** The server is back after a while. A quick restart does not count: a job that runs once a day would get another day. */
-export const hearPushesAgain = (now = Date.now()) => {
-    pushesFrom = now;
+/** For the tests, which share a process. */
+export const hearPushesFrom = (from: number) => void (pushesFrom = from);
+
+/** A sweep comes every 5 seconds, on one server or another, and a restart takes seconds. */
+const AWAY_MS = 30_000;
+
+/**
+ * Asked at the start of a sweep: whether none has ended for a while, because the database or every server was away. A
+ * quick restart does not count, or a job that runs once a day would get another day each time.
+ */
+export const lookBack = async (db: any, sweep: "check-due" | "location-sweep") => {
+    const [last]: { at: Date | null }[] = await db
+        .select({ at: schedules.lastSuccessAt })
+        .from(schedules)
+        .where(eq(schedules.name, sweep));
+    if (last?.at && Date.now() - last.at.getTime() > AWAY_MS) hearAgain();
 };
 
 // A start or a return by a clock that was ahead is no later than now.

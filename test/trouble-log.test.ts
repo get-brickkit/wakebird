@@ -87,8 +87,10 @@ describe("the log of work in the background that fails", () => {
             error("[ERROR]", `[Brick] Schedule 'check-due' failed (attempt ${attempt})`, text);
         sweep(1, "Error: a bug\n    at sweep");
         sweep(2, "Error: a bug\n    at sweep");
+        sweep(1, "Error: Failed query: select 1\nparams: 1798500000001,8");
+        sweep(1, "Error: Failed query: select 1\nparams: 1798500005001,8");
         sweep(1, "Error: another\n    at sweep");
-        expect(lines.filter((line) => line.startsWith("[ERROR]"))).toHaveLength(2);
+        expect(lines.filter((line) => line.startsWith("[ERROR]"))).toHaveLength(3);
         expect(lines[0]).toContain("at sweep");
     });
 
