@@ -331,22 +331,20 @@ describeDatabase("a server whose database goes away", () => {
             );
         });
 
-    it.each([
-        ["in recovery", "not yet accepting connections"],
-        ["read-only", "in a read-only transaction"],
-    ])(
-        "writes one line about a database that is %s",
-        async (how, why) => {
-            const from = server.log().length;
+    it.each(["in recovery", "read-only"])(
+        "says nothing again and again about a database that is %s",
+        async (how) => {
             try {
                 if (how === "read-only") await readOnly("on");
                 else isRecovering = true;
                 renew();
-                await Bun.sleep(6000);
+                // What was at work, such as an alert on its way, fails once and says so.
+                await Bun.sleep(2000);
+                const from = server.log().length;
+                await Bun.sleep(4000);
                 const said = server.log().slice(from).trim().split("\n");
-                expect(said.filter((line) => line.includes(why)).length).toBeLessThan(2);
-                // Closing the connections for this test has a line too, and one that they are back.
-                expect(said.length).toBeLessThan(4);
+                // The connections that this test closed are back.
+                expect(said.filter((l) => l && !l.includes("The database is back"))).toEqual([]);
             } finally {
                 isRecovering = false;
                 if (how === "read-only") await readOnly("off");
